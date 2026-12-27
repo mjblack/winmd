@@ -49,6 +49,33 @@ block = Win32cr::System::Memory.heapAlloc(heap, Win32cr::System::Memory::HEAP_FL
 check.call("HeapAlloc via LibC", !block.null? && block.as(UInt8*)[63] == 0_u8)
 check.call("HeapFree via LibC", Win32cr::System::Memory.heapFree(heap, Win32cr::System::Memory::HEAP_FLAGS.new(0_u32), block) != 0)
 
+# LibC declares LocalFree without its return value; NULL means success.
+check.call("LocalFree via LibC returns NULL", Fd.localFree(Pointer(Void).null).null?)
+
+# LibC declares UnmapViewOfFile as returning Bool instead of BOOL.
+mapping = Win32cr::System::Memory.createFileMappingA(Fd::INVALID_HANDLE_VALUE,
+  Pointer(Win32cr::Security::SECURITY_ATTRIBUTES).null,
+  Win32cr::System::Memory::PAGE_PROTECTION_FLAGS::PAGE_READWRITE, 0_u32, 4096_u32, Pointer(UInt8).null)
+view = Win32cr::System::Memory.mapViewOfFile(mapping, Win32cr::System::Memory::FILE_MAP::FILE_MAP_WRITE, 0_u32, 0_u32, 4096_u64)
+check.call("UnmapViewOfFile via LibC", !view.null? && Win32cr::System::Memory.unmapViewOfFile(view) != 0)
+check.call("UnmapViewOfFile via LibC reports failure", Win32cr::System::Memory.unmapViewOfFile(Pointer(Void).null) == 0)
+Fd.closeHandle(mapping)
+
+# LibC declares the timer callback as a pointer to a Proc. The callback runs
+# as an APC while this thread sleeps in an alertable wait.
+class TimerCallback
+  class_property argument = 0_u64
+end
+
+timer = Win32cr::System::Threading.createWaitableTimerExW(Pointer(Win32cr::Security::SECURITY_ATTRIBUTES).null,
+  Pointer(UInt16).null, 0_u32, 0x1F0003_u32)
+due = -10_000_i64
+callback = Win32cr::System::Threading::PTIMERAPCROUTINE.new { |argument, _low, _high| TimerCallback.argument = argument.address }
+armed = Win32cr::System::Threading.setWaitableTimer(timer, pointerof(due), 0, callback, Pointer(Void).new(42_u64), 0)
+Win32cr::System::Threading.sleepEx(2000_u32, 1)
+check.call("SetWaitableTimer callback via LibC", armed != 0 && TimerCallback.argument == 42)
+Fd.closeHandle(timer)
+
 # Function filling a struct that contains a nested anonymous union.
 info = uninitialized Win32cr::System::SystemInformation::SYSTEM_INFO
 Win32cr::System::SystemInformation.getSystemInfo(pointerof(info))

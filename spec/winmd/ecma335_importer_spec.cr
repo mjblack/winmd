@@ -197,5 +197,31 @@ module WinMD::Ecma335ImporterSpec
       status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: env, output: output, error: output)
       status.success?.should be_true, output.to_s
     end
+
+    it "renders LibC wrappers that all type-check when called" do
+      WinMD.write_files(out_dir)
+      calls = 0
+      source = String.build do |io|
+        WinMD.files.each do |file|
+          wrappers = file.functions.select(&.libc_wrapper?)
+          next if wrappers.empty?
+          io.puts %(require "./#{file.qualified_path.to_posix}")
+          wrappers.each do |function|
+            args = function.params.map_with_index do |param, i|
+              io.puts "arg#{calls}_#{i} = uninitialized #{param.render.split(" : ", 2)[1]}"
+              "arg#{calls}_#{i}"
+            end
+            io.puts "#{file.namespace}.#{function.wrapper_name}(#{args.join(", ")})"
+            calls += 1
+          end
+        end
+      end
+      calls.should be > 100
+      driver = out_dir.join("all_wrappers.cr")
+      ::File.write(driver, source)
+      output = IO::Memory.new
+      status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+      status.success?.should be_true, output.to_s
+    end
   end
 end
