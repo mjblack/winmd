@@ -42,6 +42,17 @@ class WinMD::Function < WinMD::Base
   @[JSON::Field(ignore: true)]
   getter override_return_type : String = ""
 
+  # Set when another DLL exports a function with the same C name: Crystal
+  # allows one `fun` per C symbol in a program (and two import libraries
+  # exporting it would be ambiguous at link time), so this one is not
+  # declared and its wrapper loads it from this DLL at runtime instead.
+  # The other DLL is kept for the comment. See WinMD.resolve_duplicate_symbols.
+  @[JSON::Field(ignore: true)]
+  property runtime_dll : String? = nil
+
+  @[JSON::Field(ignore: true)]
+  property symbol_also_in : String? = nil
+
   def after_initialize
     super
     if WinMD::Fun.exception?(@name)
@@ -96,6 +107,20 @@ class WinMD::Function < WinMD::Base
     super(file)
     @return_type.file = file
     @params.each { |x| x.file = file }
+  end
+
+  # The C symbol this function binds to.
+  def c_name : String
+    @override_name.empty? ? @name : @override_name
+  end
+
+  # Body of a wrapper for a function loaded at runtime (see `runtime_dll`).
+  def runtime_call : String
+    bridge = "#{WinMD.top_level_namespace}::LibCBridge"
+    return_type = wrapper_return_type
+    proc_types = @params.map(&.crystal_type) << (return_type == "Void" ? "Nil" : return_type)
+    args = @params.map { |p| p.override_name.empty? ? p.name : p.override_name }
+    %(#{bridge}.proc("#{@runtime_dll}.dll", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{args.join(", ")}))
   end
 
   def wrapper_name : String

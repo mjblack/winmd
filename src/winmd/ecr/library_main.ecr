@@ -1,6 +1,6 @@
-require "./macros"
-require "./<%= WinMD.top_level_namespace.downcase %>/com_ptr"
-require "./<%= WinMD.top_level_namespace.downcase %>/libc_bridge"
+<% if WinMD.write_macros? %>require "./macros"
+<% end %><% if WinMD.write_com_ptr? %>require "./<%= WinMD.output_dir %>/com_ptr"
+<% end %>require "./<%= WinMD.output_dir %>/libc_bridge"
 
 module <%= WinMD.top_level_namespace %>
   VERSION = {{ `shards version #{__DIR__}`.chomp.stringify }}

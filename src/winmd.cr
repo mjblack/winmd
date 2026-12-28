@@ -62,6 +62,24 @@ module WinMD
   class_property fun_handle : String = "comment"
   class_property output_dir : Path = Path.new("win32cr")
   class_property top_level_namespace : String = "Win32cr"
+  # Whether write_files emits src/<lib>/com_ptr.cr and src/macros.cr (and
+  # requires them from src/<lib>.cr).
+  class_property? write_com_ptr : Bool = true
+  class_property? write_macros : Bool = true
+
+  # Sets the generated library's top-level module and its source directory
+  # from a user-supplied name. A name already in CamelCase is kept as given
+  # ("WinUI" stays "WinUI"); snake_case is converted ("win_ui" -> "WinUi").
+  # The directory is the underscored module name ("WinUI" -> "win_ui").
+  # Raises ArgumentError when the result is not a valid Crystal constant.
+  def self.module_name=(name : String)
+    namespace = name.includes?('_') || name[0]?.try(&.lowercase?) ? name.camelcase : name
+    unless namespace.matches?(/\A[A-Z][A-Za-z0-9_]*\z/)
+      raise ArgumentError.new("Invalid module name '#{name}': must be a valid Crystal constant name (letters, digits, underscores, starting with a letter)")
+    end
+    @@top_level_namespace = namespace
+    @@output_dir = Path.new(namespace.underscore)
+  end
   class_property fun_exceptions_file : Path = Path.new("fun_exceptions.json")
   class_property dll_exceptions_file : Path = Path.new("dll_exceptions.json")
   class_property data_type_aliases_file : Path = Path.new("data_type_aliases.json")
@@ -149,7 +167,7 @@ module WinMD
 
   def self.fix_namespace(name : String) : Tuple(String, String)
     prefix = @@top_level_namespace
-    path = prefix.downcase + "/" + name.downcase.gsub(".", "/")
+    path = @@output_dir.to_s + "/" + name.downcase.gsub(".", "/")
     name = prefix + "::" + name.gsub(".", "::")
     unless /^#{prefix}/.match(name)
       name = prefix + "::" + name
@@ -239,12 +257,13 @@ module WinMD
       end
     end
 
-    lib_name = WinMD.top_level_namespace.downcase
-    {
+    lib_name = WinMD.output_dir.to_s
+    templates = {
       dir.join("src", "#{lib_name}.cr")           => "./src/winmd/ecr/library_main.ecr",
-      dir.join("src", lib_name, "com_ptr.cr")     => "./src/winmd/ecr/com_ptr.ecr",
       dir.join("src", lib_name, "libc_bridge.cr") => "./src/winmd/ecr/libc_bridge.ecr",
-    }.each do |target, template|
+    }
+    templates[dir.join("src", lib_name, "com_ptr.cr")] = "./src/winmd/ecr/com_ptr.ecr" if write_com_ptr?
+    templates.each do |target, template|
       begin
         Dir.mkdir_p(target.parent)
         ::File.write(target, render_template(template))
@@ -255,7 +274,7 @@ module WinMD
     end
 
     macros = dir.join("src", "macros.cr")
-    unless ::File.exists?(macros)
+    if write_macros? && !::File.exists?(macros)
       begin
         ::File.write(macros, render_template("./src/winmd/ecr/macros.ecr"))
       rescue e : Exception
@@ -286,6 +305,28 @@ module WinMD
       STDERR.puts "  The path exists and is read-only, locked by another process, or is a directory."
     end
     Log.debug { error.backtrace.join("\n") }
+  end
+
+  # Finds C functions declared under more than one DLL. Crystal allows one
+  # `fun` per C symbol in a program, so the declaration in the first
+  # namespace (by name) stays a `fun` and the others are loaded at runtime
+  # from their own DLL (Function#runtime_dll).
+  def self.resolve_duplicate_symbols
+    by_symbol = Hash(String, Array({WinMD::File, WinMD::Function})).new { |h, k| h[k] = [] of {WinMD::File, WinMD::Function} }
+    @@files.each do |f|
+      f.functions.each { |fn| by_symbol[fn.c_name] << {f, fn} unless fn.libc_fun || fn.dll_import.empty? }
+    end
+    by_symbol.each do |symbol, decls|
+      next if decls.map { |(_, fn)| fn.dll_import }.uniq.size < 2
+      decls = decls.sort_by { |(f, _)| f.namespace }
+      keeper = decls.first[1]
+      decls.each do |(f, fn)|
+        next if fn.dll_import == keeper.dll_import
+        Log.debug { "#{symbol}: also exported by #{keeper.dll_import}.dll, loading from #{fn.dll_import}.dll at runtime in #{f.namespace}" }
+        fn.runtime_dll = fn.dll_import
+        fn.symbol_also_in = keeper.dll_import
+      end
+    end
   end
 
   def self.apply_overrides

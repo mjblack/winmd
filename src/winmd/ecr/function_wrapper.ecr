@@ -8,6 +8,13 @@
 <%= pad(4) %><%= libc_call %>
 <%= pad(4) %>{% end %}
 <%= pad %>end
+<% elsif (dll = @runtime_dll) -%>
+<%= pad %># Loaded from `<%= dll %>.dll` at runtime: `<%= @symbol_also_in %>.dll` exports a different `<%= c_name %>`.
+<%= pad %>def <%= wrapper_name %><% if @params.any? %>(<%= @params.map { |p| p.render }.join(", ") %>)<% end %> : <%= wrapper_return_type %>
+<%= pad(4) %>{% if !flag?(:docs) %}
+<%= pad(4) %><%= runtime_call %>
+<%= pad(4) %>{% end %}
+<%= pad %>end
 <% else -%>
 <%= pad %><% if @libc_fun %>#<% end %>def <% if @override_name.empty? %><%= @name.camelcase(lower: true) %><% else %><%= @override_name.camelcase(lower: true) %><% end %><% if @params.any? %>(<%= @params.map { |p| p.render }.join(", ") %>)<% end %> : <% if @override_return_type.empty? %><%= @return_type.render %><% else %><%= @override_return_type %><% end %>
 <% unless @libc_fun -%>

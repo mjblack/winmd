@@ -25,6 +25,7 @@ module WinMD::Ecma335ImporterSpec
     importer = WinMD::Ecma335Importer.new(Ecma335.parse(WINMD_PATH))
     importer.import.each { |f| WinMD.add_file(f) }
     WinMD.resolve_com_interfaces
+    WinMD.resolve_duplicate_symbols
     importer
   end
 
@@ -229,6 +230,28 @@ module WinMD::Ecma335ImporterSpec
       calls.should be > 100
       driver = out_dir.join("all_wrappers.cr")
       ::File.write(driver, source)
+      output = IO::Memory.new
+      status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+      status.success?.should be_true, output.to_s
+    end
+
+    it "loads a C symbol another DLL also exports at runtime instead of declaring it twice" do
+      WinMD.write_files(out_dir)
+      dsound = ::File.read(out_dir.join("src", "win32cr", "media", "audio", "direct_sound.cr"))
+      dsound.should contain("fun GetDeviceID(")
+      tbs = ::File.read(out_dir.join("src", "win32cr", "system", "tpm_base_services.cr"))
+      tbs.should_not match(/^\s*fun GetDeviceID\(/m)
+      tbs.should contain(%(Win32cr::LibCBridge.proc("tbs.dll", "GetDeviceID", Proc(UInt8*, UInt32, UInt32*, Win32cr::Foundation::BOOL*, Win32cr::Foundation::HRESULT))))
+      tbs.should contain(%(require "./../libc_bridge.cr"))
+
+      driver = out_dir.join("dup_driver.cr")
+      ::File.write(driver, <<-CR)
+        require "./src/win32cr/media/audio/direct_sound"
+        require "./src/win32cr/system/tpm_base_services"
+        Win32cr::Media::Audio::DirectSound.getDeviceID(Pointer(LibC::GUID).null, Pointer(LibC::GUID).null)
+        size = 0_u32
+        Win32cr::System::TpmBaseServices.getDeviceID(Pointer(UInt8).null, 0_u32, pointerof(size), Pointer(Win32cr::Foundation::BOOL).null)
+        CR
       output = IO::Memory.new
       status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
       status.success?.should be_true, output.to_s

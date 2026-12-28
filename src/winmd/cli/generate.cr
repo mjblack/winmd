@@ -39,6 +39,16 @@ module WinMD
         long: "libc-funs",
         default: ""
 
+      define_flag skip_com_ptr : Bool,
+        description: "Do not generate src/$MODULE_NAME/com_ptr.cr (nor require it)",
+        long: "skip-com-ptr",
+        default: false
+
+      define_flag skip_macros : Bool,
+        description: "Do not generate src/macros.cr (nor require it)",
+        long: "skip-macros",
+        default: false
+
       define_flag debug : Bool,
         description: "Debug logging",
         default: false,
@@ -72,8 +82,14 @@ module WinMD
         end
 
         Log.debug { "WinMD starting up" }
-        WinMD.top_level_namespace = flags.module_name.capitalize
-        WinMD.output_dir = Path.new(flags.module_name.downcase)
+        begin
+          WinMD.module_name = flags.module_name
+        rescue e : ArgumentError
+          STDERR.puts "Error: #{e.message}"
+          exit 1
+        end
+        WinMD.write_com_ptr = !flags.skip_com_ptr
+        WinMD.write_macros = !flags.skip_macros
         src = begin
           if str = arguments.source_dir
             Path.new(str)
@@ -125,6 +141,7 @@ module WinMD
           WinMD.resolve_com_interfaces
           Log.debug { "Phase 3 - Applying Overrides" }
           WinMD.apply_overrides
+          WinMD.resolve_duplicate_symbols
           Log.debug { "Phase 4 - Writing Files" }
           WinMD.write_files(dst)
         end
