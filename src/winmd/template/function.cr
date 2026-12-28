@@ -122,13 +122,21 @@ class WinMD::Function < WinMD::Base
   def libc_call : String
     signature = @libc_signature.not_nil!
     bridge = "#{WinMD.top_level_namespace}::LibCBridge"
-    args = @params.zip(signature.params.not_nil!).map do |param, libc_param|
+    libc_params = signature.params.not_nil!
+    args = @params.zip(libc_params).map do |param, libc_param|
       name = param.override_name.empty? ? param.name : param.override_name
       "#{bridge}.arg(#{name}, #{libc_param.type})"
     end
-    call = "::#{signature.lib_name}.#{signature.name}"
-    call += "(#{args.join(", ")})" unless args.empty?
+    function = "::#{signature.lib_name}.#{signature.name}"
     return_type = wrapper_return_type
+    if return_type != "Void" && signature.return_type == "Void"
+      # LibC leaves out the return value: call through a retyped pointer.
+      pointer = "->#{function}"
+      pointer += "(#{libc_params.map(&.type).join(", ")})" unless libc_params.empty?
+      return "#{bridge}.returning(#{pointer}, #{Function.value_type(return_type)}).call(#{args.join(", ")})"
+    end
+    call = function
+    call += "(#{args.join(", ")})" unless args.empty?
     return call if return_type == "Void"
     "#{bridge}.ret(#{call}, #{Function.value_type(return_type)})"
   end
