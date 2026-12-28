@@ -37,12 +37,29 @@ class WinMD::Param < WinMD::Base
     @type.pointer? ? "#{@type.render}*" : @type.render.to_s
   end
 
-  def render_comment
-    ECR.render "./src/winmd/ecr/param_comment.ecr"
+  # True for a callback. Crystal passes a `Proc` to a `fun` as a plain function
+  # pointer, but as two arguments, the address and the closure data, when it
+  # calls another `Proc`: a vtable entry or a function loaded at runtime. There
+  # it is declared as `Void*` and converted by `proc_argument`.
+  def callback? : Bool
+    type = @type
+    @override_type.empty? && type.is_a?(WinMD::Type::ApiRef) && type.function_pointer?
   end
 
-  def render_proc
-    ECR.render "./src/winmd/ecr/param_proc.ecr"
+  # The parameter's type as a type argument of the `Proc` that is called.
+  def proc_type : String
+    callback? ? "Void*" : crystal_type
+  end
+
+  # The argument to pass to a `Proc` declared with `proc_type`. `::Pointer`,
+  # because there are namespaces named `Pointer`, such as `UI.Input.Pointer`.
+  def proc_argument : String
+    name = @override_name.empty? ? @name : @override_name
+    callback? ? "#{WinMD.top_level_namespace}::LibCBridge.arg(#{name}, ::Pointer(Void))" : name
+  end
+
+  def render_comment
+    ECR.render "./src/winmd/ecr/param_comment.ecr"
   end
 
   def render
