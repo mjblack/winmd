@@ -71,4 +71,9 @@ class WinMD::Method < WinMD::Base
   def render(interface_name : String)
     ECR.render "./src/winmd/ecr/method.ecr"
   end
+
+  # For a generic interface, whose vtable holds untyped pointers.
+  def render_generic(interface_name : String)
+    ECR.render "./src/winmd/ecr/method_generic.ecr"
+  end
 end

@@ -73,16 +73,37 @@ Several `.winmd` files are imported as one API:
 - A type, function or constant that several files define is taken from the
   first one. The generator prints how many types that affects.
 
-Windows Runtime metadata (`Windows.UI`, `Windows.Foundation`, ...) gives usable
-structs and enums, but its interfaces cannot be called yet: the generated
-vtables do not start with the `IInspectable` methods, and return values are not
-passed through an out parameter.
-
 GUID-valued constants are emitted as `LibC::GUID` values, and `PROPERTYKEY` /
 `DEVPROPKEY` constants as struct values, in addition to what the JSON flow
 produces. Constants typed by a pointer typedef (`HKEY_LOCAL_MACHINE`,
 `INVALID_HANDLE_VALUE`, `HWND_BROADCAST`, ...) are emitted as typed pointers,
 e.g. `HKEY.new(0xffffffff80000002_u64)`, matching the casts in the C headers.
+
+### Windows Runtime metadata
+
+Metadata of the Windows Runtime (`Windows.UI`, `Windows.Foundation`, ...)
+describes methods the way languages show them. The generator writes them the
+way Windows expects them to be called:
+
+- Every interface starts with the methods of `IInspectable`, and every method
+  returns an `HRESULT` as `Int32`. A return value is written to a last
+  parameter, `result`.
+- An array is passed as two parameters, a length and a pointer.
+- Strings (`HSTRING`), objects and delegates are `Void*`.
+- Generic interfaces are generic in Crystal too, such as `IVector(T)`. Use
+  `Void*` as `T` for strings and objects. Their `GUID` identifies the generic
+  interface; `query_interface` needs the ID of the instantiation, which is in
+  the Windows SDK headers.
+- A delegate is an interface with one method, `invoke`. To handle an event,
+  fill its vtable with functions of your own.
+
+```crystal
+port = 0
+uri.value.get_Port(uri, pointerof(port)) # => 0 (S_OK)
+```
+
+`spec/fixtures/winrt_calls.cr` shows how to create objects, call them and
+handle an event.
 
 ### Functions that Crystal's LibC already declares
 

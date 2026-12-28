@@ -19,6 +19,10 @@ class WinMD::Type::Com < WinMD::Type
   @[JSON::Field(key: "Interface")]
   property interface : WinMD::Type | Nil
 
+  # Type parameters of a generic Windows Runtime interface.
+  @[JSON::Field(key: "GenericParams")]
+  property generic_params = [] of String
+
   @[JSON::Field(ignore: true)]
   property namespace : String = ""
 
@@ -110,6 +114,15 @@ class WinMD::Type::Com < WinMD::Type
       interface.file = file
     end
     @methods.each { |x| x.file = file }
+  end
+
+  def generic? : Bool
+    !@generic_params.empty?
+  end
+
+  # The interface as a Crystal type, e.g. `IVector(T)`.
+  def type_name : String
+    generic? ? "#{@name}(#{@generic_params.join(", ")})" : @name
   end
 
   def get_interface
