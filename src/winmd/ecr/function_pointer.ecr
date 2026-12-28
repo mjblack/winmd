@@ -1,7 +1,10 @@
 <% if architectures? -%>
 <%= pad %>{% if <%= render_arches.join(" || ") %> %}
 <% end -%>
-<%= pad %>alias <%= @name %> = Proc(<% if @params.any? %><%= @params.map { |x| x.type.render }.join(", ") %>, <% end %><%= rendered_return_type %>)
+<% untyped_callbacks.each do |position, param| -%>
+<%= pad %># Parameter <%= position %> is a `<%= param.crystal_type %>`, passed as its `pointer`.
+<% end -%>
+<%= pad %>alias <%= @name %> = Proc(<% if @params.any? %><%= rendered_params.join(", ") %>, <% end %><%= rendered_return_type %>)
 <% if architectures? -%>
 <%= pad %>{% end %}
 <% end -%>

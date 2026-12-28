@@ -132,29 +132,15 @@ class WinMD::Function < WinMD::Base
 
   # Body of a wrapper for a function loaded at runtime (see `runtime_dll`).
   #
-  # A callback is passed and returned as `Void*`. Crystal makes it a plain
-  # function pointer for a `fun`, but passes the address and the closure data,
-  # two arguments, when it calls a `Proc`.
+  # A callback is passed and returned as `Void*`, see `Param#callback?`.
   def runtime_call : String
     bridge = "#{WinMD.top_level_namespace}::LibCBridge"
     return_type = wrapper_return_type
-    returns_callback = @override_return_type.empty? && callback?(@return_type)
-    proc_types = @params.map { |p| callback_param?(p) ? "Void*" : p.crystal_type }
+    returns_callback = @override_return_type.empty? && @return_type.as?(WinMD::Type::ApiRef).try(&.function_pointer?)
+    proc_types = @params.map(&.proc_type)
     proc_types << (returns_callback ? "Void*" : return_type == "Void" ? "Nil" : return_type)
-    args = @params.map do |p|
-      name = p.override_name.empty? ? p.name : p.override_name
-      callback_param?(p) ? "#{bridge}.arg(#{name}, Pointer(Void))" : name
-    end
-    call = %(#{bridge}.proc("#{runtime_dll_file}", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{args.join(", ")}))
-    returns_callback ? "#{return_type}.new(#{call}, Pointer(Void).null)" : call
-  end
-
-  private def callback_param?(param : WinMD::Param) : Bool
-    param.override_type.empty? && callback?(param.type)
-  end
-
-  private def callback?(type : WinMD::Type) : Bool
-    type.is_a?(WinMD::Type::ApiRef) && type.target_kind == "FunctionPointer"
+    call = %(#{bridge}.proc("#{runtime_dll_file}", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{@params.map(&.proc_argument).join(", ")}))
+    returns_callback ? "#{return_type}.new(#{call}, ::Pointer(Void).null)" : call
   end
 
   def wrapper_name : String

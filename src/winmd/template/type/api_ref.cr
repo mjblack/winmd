@@ -57,6 +57,10 @@ class WinMD::Type::ApiRef < WinMD::Type
     end
   end
 
+  def function_pointer? : Bool
+    target_kind == "FunctionPointer"
+  end
+
   def render
     ECR.render "./src/winmd/ecr/api_ref.ecr"
   end

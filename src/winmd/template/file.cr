@@ -150,10 +150,15 @@ class WinMD::File < WinMD::Base
   # written next to the top-level namespace file.
   def libc_requires : Array(String)
     wrappers = @functions.select(&.libc_wrapper?)
-    return [] of String if wrappers.empty? && @functions.none?(&.runtime_dll)
+    return [] of String if wrappers.empty? && @functions.none?(&.runtime_dll) && !callback_methods?
     paths = wrappers.map { |f| f.libc_signature.not_nil!.require_path }.uniq.sort
     depth = @rel_path.empty? ? 0 : @rel_path.count('/') + 1
     paths << "./" + "../" * depth + "libc_bridge.cr"
+  end
+
+  # True when an interface method converts a callback (`Param#proc_argument`).
+  private def callback_methods? : Bool
+    @types.any? { |t| t.is_a?(WinMD::Type::Com) && t.resolve_methods.any? { |m| m.params.any?(&.callback?) } }
   end
 
   def get_kinds

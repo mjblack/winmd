@@ -58,6 +58,21 @@ there is no import library. The functions of that DLL are then loaded the first
 time they are called, and calling one raises a `RuntimeError` where the DLL or
 the function does not exist.
 
+### Callbacks
+
+Crystal passes a `Proc` to a C function as one argument, its address, but to
+another `Proc` as two. A C function called through a `Proc` would find the
+arguments after a callback in the wrong place, so there the callback is `Void*`:
+
+- Functions and interface methods take the callback itself and convert it.
+- In a function type, pass `callback.pointer`. A comment names the type of the
+  callback. When the callback is the last parameter, the type is left as it is.
+- A function of your own that receives a callback, such as the entry of a
+  vtable, gets it back with `CallbackType.new(pointer, Pointer(Void).null)`.
+
+A callback cannot be a closure. Functions and interface methods raise an
+`ArgumentError` for one; `pointer` does not check.
+
 ### Architecture differences
 
 The metadata does not always say that something only exists on some

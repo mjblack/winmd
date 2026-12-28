@@ -30,6 +30,20 @@ class WinMD::Type::FunctionPointer < WinMD::Type
     type == "Void" ? "Nil" : type
   end
 
+  # The callbacks this function takes, by position from 1, if other parameters
+  # follow one. They are declared as `Void*` (see `Param#callback?`), because
+  # those parameters would be shifted. With the callback last nothing is.
+  def untyped_callbacks : Hash(Int32, WinMD::Param)
+    callbacks = {} of Int32 => WinMD::Param
+    @params.each_with_index(1) { |x, i| callbacks[i] = x if x.callback? }
+    callbacks.first_key? == @params.size ? {} of Int32 => WinMD::Param : callbacks
+  end
+
+  def rendered_params : ::Array(String)
+    untyped = untyped_callbacks
+    @params.map_with_index(1) { |x, i| untyped.has_key?(i) ? "Void*" : x.type.render.to_s }
+  end
+
   def render
     ECR.render "./src/winmd/ecr/function_pointer.ecr"
   end
