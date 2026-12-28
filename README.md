@@ -39,9 +39,62 @@ bin/winmd generate --source-format winmd --module-name WinRT C:/Windows/System32
 The last path is the destination. It can be left out, and is then `win32cr`.
 
 Both flows read the optional override files (`data_type_aliases.json`,
-`dll_exceptions.json`, `fun_exceptions.json`, `overrides.json`) from the
-current directory, so run the generator from the directory that holds them.
-Examples live in `examples/overrides`.
+`dll_exceptions.json`, `dll_libraries.json`, `dll_architectures.json`,
+`fun_exceptions.json`, `overrides.json`) from the current directory, so run the
+generator from the directory that holds them. Examples live in
+`examples/overrides`.
+
+### Import libraries
+
+A DLL is linked through the import library with its name: `kernel32.dll` through
+`kernel32.lib`. `dll_libraries.json` lists the DLLs for which that is wrong:
+
+```json
+{ "winspool.drv": "winspool", "sechost": null }
+```
+
+Names are lowercase, without `.dll` but with any other extension. With `null`
+there is no import library. The functions of that DLL are then loaded the first
+time they are called, and calling one raises a `RuntimeError` where the DLL or
+the function does not exist.
+
+### Architecture differences
+
+The metadata does not always say that something only exists on some
+architectures, or looks different there. Architectures are named as in the
+metadata: `X86`, `X64` and `Arm64`.
+
+`dll_architectures.json` lists DLLs that only exist on some architectures. They
+are linked, and their functions declared, only there:
+
+```json
+{ "winhvemulation": ["X64"] }
+```
+
+`overrides.json` has three rules for single functions and structs:
+
+| `rule.type` | For | Effect on `rule.architectures` |
+|---|---|---|
+| `architectures` | function | The function is declared only there |
+| `referenced_type` | struct | The struct uses type `value` instead of `key` |
+| `missing_field` | struct | The struct has no field named `key` |
+
+```json
+{
+  "name": "WHV_PROCESSOR_FEATURES_BANKS",
+  "namespace": "Win32cr::System::Hypervisor",
+  "type": "struct",
+  "rule": {
+    "description": "Use the ARM64 features on ARM64",
+    "type": "referenced_type",
+    "architectures": ["Arm64"],
+    "key": "WHV_X64_PROCESSOR_FEATURES",
+    "value": "WHV_ARM64_PROCESSOR_FEATURES"
+  }
+}
+```
+
+A struct rule that no longer fits the metadata is skipped with a warning.
 
 ### WinMD input
 

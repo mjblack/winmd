@@ -1,7 +1,7 @@
 <% if architectures? -%>
-<%= pad %>\{% if <%= render_arches.join(" || ") %> %}
+<%= pad %>{% if <%= render_arches.join(" || ") %> %}
 <% end -%>
 <%= pad %>alias <%= @name %> = <%= data_type -%>*
 <% if architectures? -%>
-<%= pad %>\{% end %}
+<%= pad %>{% end %}
 <% end -%>

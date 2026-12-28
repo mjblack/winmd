@@ -42,7 +42,8 @@ class WinMD::Function < WinMD::Base
   @[JSON::Field(ignore: true)]
   getter override_return_type : String = ""
 
-  # Set when another DLL exports a function with the same C name: Crystal
+  # Set when there is no import library for the DLL (`dll_libraries.json`), or
+  # when another DLL exports a function with the same C name: Crystal
   # allows one `fun` per C symbol in a program (and two import libraries
   # exporting it would be ambiguous at link time), so this one is not
   # declared and its wrapper loads it from this DLL at runtime instead.
@@ -60,6 +61,12 @@ class WinMD::Function < WinMD::Base
       @libc_signature = WinMD::Fun.libc_signature?(@name)
     end
     @dll_import = normalize_dll_import(@dll_import)
+    if @architectures.empty? && (architectures = WinMD.dll_architectures[@dll_import]?)
+      @architectures = architectures
+    end
+    unless @libc_fun || @dll_import.empty? || WinMD.dll_library(@dll_import)
+      @runtime_dll = @dll_import
+    end
     @fun_alias = @name.underscore
   end
 
@@ -99,6 +106,9 @@ class WinMD::Function < WinMD::Base
       when WinMD::FunOverride::Rule::Type::ReturnType
         Log.trace { "Applying return type override for #{@name} -> #{override.rule.value}" }
         @override_return_type = override.rule.value
+      when WinMD::FunOverride::Rule::Type::Architectures
+        Log.trace { "Limiting #{@name} to #{override.rule.architectures.join(", ")}" }
+        @architectures = override.rule.architectures
       end
     end
   end
@@ -114,13 +124,37 @@ class WinMD::Function < WinMD::Base
     @override_name.empty? ? @name : @override_name
   end
 
+  # File name of the DLL to load at runtime; names from the metadata keep any
+  # extension other than .dll.
+  def runtime_dll_file : String
+    @runtime_dll.not_nil!.sub(/(?<!\.ax|\.cpl|\.drv|\.ocx)\z/, ".dll")
+  end
+
   # Body of a wrapper for a function loaded at runtime (see `runtime_dll`).
+  #
+  # A callback is passed and returned as `Void*`. Crystal makes it a plain
+  # function pointer for a `fun`, but passes the address and the closure data,
+  # two arguments, when it calls a `Proc`.
   def runtime_call : String
     bridge = "#{WinMD.top_level_namespace}::LibCBridge"
     return_type = wrapper_return_type
-    proc_types = @params.map(&.crystal_type) << (return_type == "Void" ? "Nil" : return_type)
-    args = @params.map { |p| p.override_name.empty? ? p.name : p.override_name }
-    %(#{bridge}.proc("#{@runtime_dll}.dll", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{args.join(", ")}))
+    returns_callback = @override_return_type.empty? && callback?(@return_type)
+    proc_types = @params.map { |p| callback_param?(p) ? "Void*" : p.crystal_type }
+    proc_types << (returns_callback ? "Void*" : return_type == "Void" ? "Nil" : return_type)
+    args = @params.map do |p|
+      name = p.override_name.empty? ? p.name : p.override_name
+      callback_param?(p) ? "#{bridge}.arg(#{name}, Pointer(Void))" : name
+    end
+    call = %(#{bridge}.proc("#{runtime_dll_file}", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{args.join(", ")}))
+    returns_callback ? "#{return_type}.new(#{call}, Pointer(Void).null)" : call
+  end
+
+  private def callback_param?(param : WinMD::Param) : Bool
+    param.override_type.empty? && callback?(param.type)
+  end
+
+  private def callback?(type : WinMD::Type) : Bool
+    type.is_a?(WinMD::Type::ApiRef) && type.target_kind == "FunctionPointer"
   end
 
   def wrapper_name : String
