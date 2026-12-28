@@ -60,6 +60,9 @@ class WinMD::Function < WinMD::Base
       @libc_signature = WinMD::Fun.libc_signature?(@name)
     end
     @dll_import = normalize_dll_import(@dll_import)
+    if @architectures.empty? && (architectures = WinMD.dll_architectures[@dll_import]?)
+      @architectures = architectures
+    end
     @fun_alias = @name.underscore
   end
 
@@ -99,6 +102,9 @@ class WinMD::Function < WinMD::Base
       when WinMD::FunOverride::Rule::Type::ReturnType
         Log.trace { "Applying return type override for #{@name} -> #{override.rule.value}" }
         @override_return_type = override.rule.value
+      when WinMD::FunOverride::Rule::Type::Architectures
+        Log.trace { "Limiting #{@name} to #{override.rule.architectures.join(", ")}" }
+        @architectures = override.rule.architectures
       end
     end
   end

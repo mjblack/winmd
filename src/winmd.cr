@@ -37,6 +37,8 @@ module WinMD
   class_property files = [] of File
   class_property crystal_keywords = [] of String
   @@dll_exceptions = [] of String
+  # DLLs that only exist on some architectures, by the name used to link them.
+  class_property dll_architectures = {} of String => Array(String)
   @@data_type_aliases = {} of String => String
 
   # Built-in mapping from the .NET-style names used by win32json (and by the
@@ -83,6 +85,7 @@ module WinMD
   end
   class_property fun_exceptions_file : Path = Path.new("fun_exceptions.json")
   class_property dll_exceptions_file : Path = Path.new("dll_exceptions.json")
+  class_property dll_architectures_file : Path = Path.new("dll_architectures.json")
   class_property data_type_aliases_file : Path = Path.new("data_type_aliases.json")
   class_property overrides_file : Path = Path.new("overrides.json")
   class_property? fun_aliases : Bool = false
@@ -98,6 +101,16 @@ module WinMD
         json.as_a.each { |x| @@dll_exceptions << x.as_s }
       rescue e : Exception
         Log.fatal { "Failed to load DLL exceptions" }
+        Log.fatal { e.message }
+        Log.fatal { e.backtrace }
+        exit 1
+      end
+    end
+    if ::File.exists?(@@dll_architectures_file)
+      begin
+        @@dll_architectures = Hash(String, Array(String)).from_json(::File.read(@@dll_architectures_file))
+      rescue e : Exception
+        Log.fatal { "Failed to load DLL architectures" }
         Log.fatal { e.message }
         Log.fatal { e.backtrace }
         exit 1

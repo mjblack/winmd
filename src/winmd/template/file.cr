@@ -197,8 +197,80 @@ class WinMD::File < WinMD::Base
     enums.each(&.apply_overrides)
   end
 
+  # Applies the `referenced_type` and `missing_field` overrides: gives a struct
+  # its own copy for the rule's architectures and changes that. The metadata has
+  # one struct for all architectures in some places where the C header has an
+  # #ifdef.
+  private def self.split_structs(json_data : String, filename : String) : String
+    namespace = "#{WinMD.top_level_namespace}::#{::File.basename(filename, ".json").gsub(".", "::")}"
+    overrides = WinMD::FunOverride.find_ns_overrides(namespace).select do |override|
+      override.rule.type.referenced_type? || override.rule.type.missing_field?
+    end
+    return json_data if overrides.empty?
+
+    document = JSON.parse(json_data)
+    types = document["Types"].as_a
+    overrides.each do |override|
+      rule = override.rule
+      index = types.index do |type|
+        type["Name"] == override.name && (rule.architectures - architectures_of(type)).empty?
+      end
+      copy = types[index].clone if index
+      changed = copy && (rule.type.missing_field? ? remove_field(copy, rule.key) : replace_type(copy, rule.key, rule.value))
+      unless index && copy && changed
+        STDERR.puts "Warning: the override for #{namespace}::#{override.name} was not applied, because it has no #{rule.key} on #{rule.architectures.join(", ")}."
+        next
+      end
+
+      others = architectures_of(types[index]) - rule.architectures
+      copy.as_h["Architectures"] = json_strings(rule.architectures)
+      if others.empty?
+        types[index] = copy
+      else
+        types[index].as_h["Architectures"] = json_strings(others)
+        types.insert(index + 1, copy)
+      end
+    end
+    document.to_json
+  end
+
+  # No architectures in the metadata means all of them.
+  private def self.architectures_of(type : JSON::Any) : Array(String)
+    names = type["Architectures"].as_a.map(&.as_s)
+    names.empty? ? WinMD::Architecture::ALIASES.keys : names
+  end
+
+  private def self.json_strings(values : Array(String)) : JSON::Any
+    JSON::Any.new(values.map { |value| JSON::Any.new(value) })
+  end
+
+  # Renames references to a type anywhere inside `node`; false if there are none.
+  private def self.replace_type(node : JSON::Any, name : String, replacement : String) : Bool
+    if hash = node.as_h?
+      if hash["Kind"]? == "ApiRef" && hash["Name"]? == name
+        hash["Name"] = JSON::Any.new(replacement)
+        return true
+      end
+      hash.values.map { |child| replace_type(child, name, replacement) }.any?
+    elsif array = node.as_a?
+      array.map { |child| replace_type(child, name, replacement) }.any?
+    else
+      false
+    end
+  end
+
+  # Removes a field from a struct or the types nested in it; false if there is
+  # none with that name.
+  private def self.remove_field(type : JSON::Any, name : String) : Bool
+    fields = type["Fields"].as_a
+    count = fields.size
+    fields.reject! { |field| field["Name"] == name }
+    nested = type["NestedTypes"].as_a.map { |child| remove_field(child, name) }
+    fields.size < count || nested.any?
+  end
+
   def self.from_json(json_data, filename)
-    file = from_json(json_data)
+    file = from_json(split_structs(json_data, filename))
     file.file_path = filename
     file.set_file
     file

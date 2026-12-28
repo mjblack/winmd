@@ -10,12 +10,11 @@ module WinMD::Architecture
   end
 
   def render_arches
-    a = @architectures.map do |x|
-      if ALIASES.has_key?(x)
-        str = "flag?(:" + ALIASES[x] + ")"
-        str
-      end
-    end.compact
-    a
+    Architecture.flags(@architectures)
+  end
+
+  # The Crystal flag checks for the given metadata architectures.
+  def self.flags(architectures : Array(String)) : Array(String)
+    architectures.compact_map { |x| ALIASES[x]?.try { |flag| "flag?(:#{flag})" } }
   end
 end

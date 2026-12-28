@@ -35,7 +35,14 @@ module <%= @namespace %>
 <%= f.wrapper_render %>
 <% end -%>
 <% @links.each do |l| -%>
+<% architectures = WinMD.dll_architectures[l]? -%>
+<% if architectures -%>
+  {% if <%= WinMD::Architecture.flags(architectures).join(" || ") %> %}
+<% end -%>
   @[Link("<%= l %>")]
+<% if architectures -%>
+  {% end %}
+<% end -%>
 <% end -%>
   {% if !flag?(:docs) %}
   lib C

@@ -29,6 +29,9 @@ module WinMD
         StructName       # Struct Name
         StructFieldName  # Struct Field Name
         StructFieldType  # Struct Field Type
+        Architectures    # Architectures a function exists on
+        ReferencedType   # Type a struct uses instead of `key` on `architectures`
+        MissingField     # Field (`key`) a struct does not have on `architectures`
       end
 
       @[JSON::Field]
@@ -44,7 +47,10 @@ module WinMD
       property key : String = "" # Key (if used)
 
       @[JSON::Field]
-      property value : String # Value to override with
+      property value : String = "" # Value to override with
+
+      @[JSON::Field]
+      property architectures : Array(String) = [] of String # X86, X64 and Arm64, as in the metadata
 
       def after_initialize
       end
