@@ -1,3 +1,4 @@
+<% methods = resolve_methods -%>
 <% if architectures? -%>
 <%= pad %>{% if <%= render_arches.join(" || ") %> %}
 <% end -%>
@@ -6,25 +7,20 @@
 <%= pad %># here and `<%= @name %>` gives them their types.
 <% end -%>
 <%= pad %>@[Extern]
-<% methods = resolve_methods %>
-<%= pad %>record <%= @name %>Vtable<% if methods.any? %>,<% end %>
+<%= pad %>struct <%= @name %>Vtable
 <% methods.each do |x| -%>
-<% if x.architectures? -%>
-<%= pad(4) %>{% if <%= x.render_arches %> %}
-<%= pad(4) %><%= x.render_proc(@name) %><% unless x == @resolved_methods.last %>,<% end %>
-<%= pad(4) %>{% end %}
-<% else -%>
-<%= pad(4) %><% if generic? %><%= x.name %> : Void*<% else %><%= x.render_proc(@name) %><% end %><% unless x == @resolved_methods.last %>,<% end %>
+<%= pad(4) %>getter <% if generic? %><%= x.name %> : Void*<% else %><%= x.render_proc(@name) %><% end %>
 <% end -%>
+<% if methods.any? -%>
+<%= pad(4) %>def initialize(<%= methods.map { |x| "@#{x.name}" }.join(", ") %>)
+<%= pad(4) %>end
 <% end -%>
-
+<%= pad %>end
 
 <% unless generic? -%>
 <%= pad %>@[Extern]
 <% end -%>
-<% if @guid -%>
-<% end -%>
-<%= pad %>record <%= type_name %>, lpVtbl : <%= @name %>Vtable* do
+<%= pad %>struct <%= type_name %>
 <% if generic? -%>
 <%= pad(4) %># Identifies the generic interface. Each instantiation has an ID of its own,
 <%= pad(4) %># which is the one `query_interface` takes.
@@ -32,12 +28,11 @@
 <% if my_guid = get_guid -%>
 <%= pad(4) %>GUID = LibC::GUID.new(<%= my_guid.to_hex_params %>)
 <% end -%>
+<%= pad(4) %>getter lpVtbl : <%= @name %>Vtable*
+<%= pad(4) %>def initialize(@lpVtbl)
+<%= pad(4) %>end
 <% methods.each do |x| -%>
-<% if x.architectures? -%>
-<%= pad(4) %>{% if <%= x.render_arches %> %}
-<%= x.render(@name) %>
-<%= pad(4) %>{% end %}
-<% elsif generic? -%>
+<% if generic? -%>
 <%= x.render_generic(type_name) %>
 <% else -%>
 <%= x.render(@name) %>
@@ -45,5 +40,5 @@
 <% end %>
 <%= pad %>end
 <% if architectures? -%>
-<%= pad %>\{% end %}
+<%= pad %>{% end %}
 <% end -%>

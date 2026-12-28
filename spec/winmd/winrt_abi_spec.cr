@@ -92,9 +92,9 @@ module WinMD::WinrtAbiSpec
     it "take their type parameters" do
       list = import(type("IList`1", [method("GetAt", "T", {"index" => "uint32"}), method("SetAt", params: {"index" => "uint32", "value" => "var(0)"})], generics: ["T"]))
       list.type_name.should eq("IList(T)")
-      code = list.render
-      code.should contain("record IList(T), lpVtbl : IListVtable* do")
-      code.should contain("get_at : Void*,")
+      code = list.render.gsub("\r\n", "\n")
+      code.should contain("struct IList(T)\n")
+      code.should contain("getter get_at : Void*")
       code.should contain("def get_at(this : IList(T)*, index : UInt32, result : T*) : Int32")
       code.should contain("def set_at(this : IList(T)*, index : UInt32, value : T) : Int32")
     end

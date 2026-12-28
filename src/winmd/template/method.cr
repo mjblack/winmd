@@ -1,11 +1,6 @@
 class WinMD::Method < WinMD::Base
   include WinMD::Architecture
 
-  # Methods that Crystal's `record` defines itself. In a vtable, which is a
-  # `record`, they hide the getter of an entry with the same name, so such an
-  # entry is read as an instance variable. Add further names here.
-  RECORD_METHODS = ["clone", "copy_with"]
-
   @[JSON::Field(key: "Name")]
   property name : String
 
@@ -53,11 +48,6 @@ class WinMD::Method < WinMD::Base
         file.add_include(inc)
       end
     end
-  end
-
-  # How to read this method's entry from the vtable.
-  def vtable_entry : String
-    RECORD_METHODS.includes?(@name) ? "@#{@name}" : @name
   end
 
   def render_proc
