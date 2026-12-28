@@ -1,1 +1,5 @@
-alias <%= @name %> = LibC::Int
+<% if architectures? -%>
+<%= pad %>{% if <%= render_arches.join(" || ") %> %}
+<% end -%>
+alias <%= @name %> = LibC::Int<% if architectures? %>
+<%= pad %>{% end %}<% end %>

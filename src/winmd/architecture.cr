@@ -2,7 +2,7 @@ module WinMD::Architecture
   ALIASES = {
     "X86" => "i386",
     "X64" => "x86_64",
-    "Arm64" => "arm"
+    "Arm64" => "aarch64"
   }
 
   def architectures?
