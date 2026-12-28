@@ -1,10 +1,15 @@
 require "ecma335"
 
-# Converts the `Ecma335::ApiModel` of a parsed `.winmd` into the win32json
-# document shape that `WinMD::File` already consumes, one document per
-# namespace. Keeping the JSON contract as the boundary means every template,
-# override and alias mechanism of the JSON pipeline applies unchanged, and the
-# intermediate documents can be dumped for diffing against real win32json.
+# Converts the `Ecma335::ApiModel`s of one or more parsed `.winmd` files into
+# the win32json document shape that `WinMD::File` already consumes, one
+# document per namespace. Keeping the JSON contract as the boundary means every
+# template, override and alias mechanism of the JSON pipeline applies unchanged,
+# and the intermediate documents can be dumped for diffing against real
+# win32json.
+#
+# Several files are imported as one API: a namespace they share becomes one
+# document, and references between them resolve. When files define the same
+# type, function or constant, the first file's definition is used.
 class WinMD::Ecma335Importer
   WIN32_PREFIX = "Windows.Win32."
 
@@ -52,32 +57,72 @@ class WinMD::Ecma335Importer
   # kernel-mode ntdll. Emitting these would add unresolvable @[Link] libraries.
   UNLINKABLE_MODULES = {"forceinline", "ntdllk"}
 
+  # TypeDef flag of types that follow the Windows Runtime ABI.
+  WINDOWS_RUNTIME = 0x4000_u32
+
   # Resolution context for type references inside a namespace: nested types
-  # are referenced by bare name, so the enclosing chain must be known.
-  record Context, namespace : String, parents : Array(String) = [] of String
+  # are referenced by bare name, so the enclosing chain must be known. `input`
+  # is the file being read: metadata tokens are only unique within one.
+  record Context, namespace : String, input : Int32, parents : Array(String) = [] of String
+
+  # A type and the index of the file that defines it.
+  record Source, type : Ecma335::ApiType, input : Int32
 
   getter files : Array(WinMD::File)
+
+  # Types defined by more than one file, by full name.
+  getter duplicate_types = Set(String).new
+
+  # Structs and enums that are referenced but defined in none of the files, by
+  # full name. They are rendered as `Void*`, which has the wrong size where
+  # the type is used by value. Filled in as documents are built.
+  getter missing_value_types = Set(String).new
 
   # When true, integer parameters and fields that carry an AssociatedEnum
   # attribute are typed as that enum, the way older metadata declared them.
   property? associated_enums : Bool = false
 
-  def initialize(@parsed : Ecma335::ParsedAssembly)
-    @api = @parsed.api_model || raise "ECMA-335 parse did not produce api_model"
+  def self.new(parsed : Ecma335::ParsedAssembly)
+    new([parsed])
+  end
+
+  def initialize(assemblies : Array(Ecma335::ParsedAssembly))
     @files = [] of WinMD::File
+    @models = [] of Ecma335::ApiModel
+    @types_by_name = Hash(String, Ecma335::ApiType).new
+    @types_by_namespace = Hash(String, Array(Source)).new { |h, k| h[k] = [] of Source }
     @enum_index = Hash(String, Array(Ecma335::ApiType)).new { |h, k| h[k] = [] of Ecma335::ApiType }
-    @api.types.each { |t| @enum_index[t.name] << t if t.enum? }
+    assemblies.each do |parsed|
+      add_model(parsed.api_model || raise "ECMA-335 parse did not produce api_model")
+    end
+  end
+
+  private def add_model(model : Ecma335::ApiModel) : Nil
+    input = @models.size
+    @models << model
+    added = Hash(String, Ecma335::ApiType).new
+    model.types.each do |t|
+      # Nested types have no namespace and are looked up by token, and the
+      # `Apis` containers of functions and constants are merged by member.
+      nested = t.namespace_name.empty?
+      if !nested && !t.static_class? && @types_by_name.has_key?(t.full_name)
+        @duplicate_types << t.full_name
+        next
+      end
+      # Within one file a name can repeat, once per architecture.
+      added[t.full_name] = t
+      @types_by_namespace[t.namespace_name] << Source.new(t, input) unless nested
+      @enum_index[t.name] << t if t.enum?
+    end
+    @types_by_name.merge!(added) { |_, first, _| first }
   end
 
   # Namespaces that produce an output file, sorted. The namespace holding the
   # metadata attribute definitions themselves is not part of the API surface.
   def namespaces : Array(String)
-    @api.types
-      .map(&.namespace_name)
-      .reject(&.empty?)
-      .uniq
+    @types_by_namespace.keys
       .reject { |ns| ns == "#{WIN32_PREFIX}Foundation.Metadata" }
-      .reject { |ns| @api.types_in_namespace(ns).all?(&.attribute_type?) }
+      .reject { |ns| @types_by_namespace[ns].all?(&.type.attribute_type?) }
       .sort
   end
 
@@ -103,43 +148,56 @@ class WinMD::Ecma335Importer
   end
 
   def namespace_json(namespace : String, pretty : Bool = false) : String
-    types = @api.types_in_namespace(namespace)
-    ctx = Context.new(namespace)
-    containers = types.select(&.static_class?)
+    sources = @types_by_namespace[namespace]? || [] of Source
+    containers = sources.select(&.type.static_class?)
 
     JSON.build(indent: pretty ? "  " : nil) do |j|
       j.object do
         j.field "Constants" do
           j.array do
-            containers.each { |t| t.fields.each { |f| emit_constant(j, f, ctx) } }
+            unique_members(containers, &.fields).each do |f, input|
+              emit_constant(j, f, Context.new(namespace, input))
+            end
           end
         end
         j.field "Types" do
           j.array do
-            types.each { |t| emit_type(j, t, ctx) }
+            sources.each { |s| emit_type(j, s.type, Context.new(namespace, s.input)) }
           end
         end
         j.field "Functions" do
           j.array do
-            containers.each do |t|
-              t.methods.each do |m|
-                next unless m.native_import
-                if unlinkable?(m)
-                  Log.debug { "Ecma335Importer: skipping #{m.name} (module #{m.native_module} cannot be linked)" }
-                  next
-                end
-                emit_function(j, m, ctx)
+            unique_members(containers, &.methods).each do |m, input|
+              next unless m.native_import
+              if unlinkable?(m)
+                Log.debug { "Ecma335Importer: skipping #{m.name} (module #{m.native_module} cannot be linked)" }
+                next
               end
+              emit_function(j, m, Context.new(namespace, input))
             end
           end
         end
         j.field "UnicodeAliases" do
           j.array do
-            unicode_aliases(types).each { |name| j.string name }
+            unicode_aliases(sources.map(&.type)).each { |name| j.string name }
           end
         end
       end
     end
+  end
+
+  # Members of a namespace's function and constant containers with the file
+  # they come from, leaving out names that an earlier file already has. One
+  # file may repeat a name, once per architecture.
+  private def unique_members(containers : Array(Source), & : Ecma335::ApiType -> Array(T)) : Array({T, Int32}) forall T
+    members = [] of {T, Int32}
+    earlier = Set(String).new
+    containers.group_by(&.input).each do |input, sources|
+      added = sources.flat_map { |s| yield s.type }.reject { |m| earlier.includes?(m.name) }
+      added.each { |m| members << {m, input} }
+      earlier.concat(added.map(&.name))
+    end
+    members
   end
 
   # ------------------------------------------------------------------
@@ -209,7 +267,7 @@ class WinMD::Ecma335Importer
   end
 
   private def emit_struct(j : JSON::Builder, t : Ecma335::ApiType, ctx : Context) : Nil
-    inner = Context.new(ctx.namespace, ctx.parents + [self.class.type_name(t.name)])
+    inner = Context.new(ctx.namespace, ctx.input, ctx.parents + [self.class.type_name(t.name)])
     j.object do
       emit_common_header(j, t, t.name, t.union? ? "Union" : "Struct")
       j.field "Size", t.class_size || 0
@@ -234,7 +292,7 @@ class WinMD::Ecma335Importer
       j.field "NestedTypes" do
         j.array do
           t.nested_type_tokens.each do |token|
-            nested = @api.type_by_token?(token)
+            nested = @models[ctx.input].type_by_token?(token)
             emit_struct(j, nested, inner) if nested
           end
         end
@@ -433,7 +491,7 @@ class WinMD::Ecma335Importer
   # (HANDLE, HKEY, HWND, PWSTR, ...).
   private def pointer_typedef?(signature : String) : Bool
     return false unless signature.starts_with?("valuetype(") && signature.ends_with?(')')
-    target = @api.type?(signature[10...-1]) || return false
+    target = @types_by_name[signature[10...-1]]? || return false
     return false unless target.has_attribute?("NativeTypedef") || target.has_attribute?("MetadataTypedef")
     target.fields.first?.try(&.signature).try(&.starts_with?("ptr(")) || false
   end
@@ -514,6 +572,9 @@ class WinMD::Ecma335Importer
       size = tail.match(/\A\[(\d+)\]\z/).try { |m| m[1].to_i }
       emit_array(j, size) { emit_type_ref(j, inner, ctx) }
     when "valuetype", "class"
+      if head == "valuetype" && inner.includes?('.') && !inner.starts_with?("System.") && !@types_by_name.has_key?(inner)
+        @missing_value_types << inner
+      end
       emit_named_ref(j, inner, ctx)
     else
       Log.debug { "Ecma335Importer: unsupported type signature #{sig}" }
@@ -522,21 +583,24 @@ class WinMD::Ecma335Importer
   end
 
   # `Windows.Win32.Foundation.RECT` -> ApiRef; bare names are nested types of
-  # the current struct chain; anything outside Windows.Win32 is opaque.
+  # the current struct chain. Outside Windows.Win32, types that none of the
+  # files define are opaque, as are Windows Runtime classes, interfaces and
+  # delegates: all three are pointers to COM objects.
   private def emit_named_ref(j : JSON::Builder, full_name : String, ctx : Context) : Nil
     if full_name == "System.Guid"
       return emit_native(j, "Guid")
     end
 
-    unless full_name.starts_with?(WIN32_PREFIX)
-      if full_name.includes?('.')
-        return emit_pointer(j) { emit_native(j, "Void") }
-      end
-      # Nested type, referenced by bare name from inside its enclosing struct.
+    # Nested type, referenced by bare name from inside its enclosing struct.
+    unless full_name.includes?('.')
       return emit_api_ref(j, self.class.type_name(full_name), "Default", self.class.api_name(ctx.namespace), ctx.parents)
     end
 
-    target = @api.type?(full_name)
+    target = @types_by_name[full_name]?
+    if target ? windows_runtime_object?(target) : !full_name.starts_with?(WIN32_PREFIX)
+      return emit_pointer(j) { emit_native(j, "Void") }
+    end
+
     last_dot = full_name.rindex('.').not_nil!
     namespace = full_name[0...last_dot]
     name = full_name[(last_dot + 1)..]
@@ -558,6 +622,10 @@ class WinMD::Ecma335Importer
              "Default"
            end
     emit_api_ref(j, name, kind, self.class.api_name(namespace), [] of String)
+  end
+
+  private def windows_runtime_object?(t : Ecma335::ApiType) : Bool
+    (t.flags & WINDOWS_RUNTIME) != 0 && !t.enum? && !t.value_type?
   end
 
   private def emit_api_ref(j : JSON::Builder, name : String, target_kind : String, api : String, parents : Array(String)) : Nil
