@@ -22,6 +22,14 @@ class WinMD::Type::FunctionPointer < WinMD::Type
   @[JSON::Field(key: "Params")]
   property params = [] of WinMD::Param
 
+  # `Nil` for a callback that returns nothing. Crystal treats `Proc(Void)` as
+  # `Proc(Nil)`, but not where one is a type argument of another, as in the
+  # vtable entry of a method that takes the callback.
+  def rendered_return_type : String
+    type = @return_type.render.to_s
+    type == "Void" ? "Nil" : type
+  end
+
   def render
     ECR.render "./src/winmd/ecr/function_pointer.ecr"
   end

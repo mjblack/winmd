@@ -249,6 +249,20 @@ module WinMD::Ecma335ImporterSpec
       status.success?.should be_true, output.to_s
     end
 
+    it "renders interface methods taking a callback that returns nothing that compile when called" do
+      WinMD.write_files(out_dir)
+      driver = out_dir.join("callback.cr")
+      ::File.write(driver, <<-CR)
+        require "./src/win32cr/graphics/direct3_d"
+        notifier = uninitialized Win32cr::Graphics::Direct3D::ID3DDestructionNotifier*
+        id = 0_u32
+        notifier.value.register_destruction_callback(notifier, ->(data : Void*) { }, Pointer(Void).null, pointerof(id))
+        CR
+      output = IO::Memory.new
+      status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+      status.success?.should be_true, output.to_s
+    end
+
     it "loads a C symbol another DLL also exports at runtime instead of declaring it twice" do
       WinMD.write_files(out_dir)
       dsound = ::File.read(out_dir.join("src", "win32cr", "media", "audio", "direct_sound.cr"))
