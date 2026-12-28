@@ -30,6 +30,10 @@ class WinMD::File < WinMD::Base
   @[JSON::Field(ignore: true)]
   property links = [] of String
 
+  # Libraries to link only on some architectures.
+  @[JSON::Field(ignore: true)]
+  getter link_architectures = {} of String => Array(String)
+
   @[JSON::Field(ignore: true)]
   getter rel_path : String = ""
 
@@ -81,8 +85,16 @@ class WinMD::File < WinMD::Base
       if WinMD.dll_exception?(f.dll_import)
         next
       end
-      unless @links.includes?(f.dll_import)
-        @links << f.dll_import
+      next unless library = WinMD.dll_library(f.dll_import)
+      architectures = WinMD.dll_architectures[f.dll_import]?
+      if !@links.includes?(library)
+        @links << library
+        @link_architectures[library] = architectures if architectures
+      elsif architectures && (others = @link_architectures[library]?)
+        @link_architectures[library] = others | architectures
+      else
+        # Another DLL needs the library everywhere.
+        @link_architectures.delete(library)
       end
     end
     @types.each do |t|

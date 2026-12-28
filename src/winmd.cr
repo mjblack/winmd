@@ -37,8 +37,11 @@ module WinMD
   class_property files = [] of File
   class_property crystal_keywords = [] of String
   @@dll_exceptions = [] of String
-  # DLLs that only exist on some architectures, by the name used to link them.
+  # DLLs that only exist on some architectures.
   class_property dll_architectures = {} of String => Array(String)
+  # Import libraries that are not named after their DLL. Without one (nil), the
+  # functions of the DLL are loaded at runtime.
+  class_property dll_libraries = {} of String => String?
   @@data_type_aliases = {} of String => String
 
   # Built-in mapping from the .NET-style names used by win32json (and by the
@@ -86,6 +89,7 @@ module WinMD
   class_property fun_exceptions_file : Path = Path.new("fun_exceptions.json")
   class_property dll_exceptions_file : Path = Path.new("dll_exceptions.json")
   class_property dll_architectures_file : Path = Path.new("dll_architectures.json")
+  class_property dll_libraries_file : Path = Path.new("dll_libraries.json")
   class_property data_type_aliases_file : Path = Path.new("data_type_aliases.json")
   class_property overrides_file : Path = Path.new("overrides.json")
   class_property? fun_aliases : Bool = false
@@ -116,6 +120,16 @@ module WinMD
         exit 1
       end
     end
+    if ::File.exists?(@@dll_libraries_file)
+      begin
+        @@dll_libraries = Hash(String, String?).from_json(::File.read(@@dll_libraries_file))
+      rescue e : Exception
+        Log.fatal { "Failed to load DLL libraries" }
+        Log.fatal { e.message }
+        Log.fatal { e.backtrace }
+        exit 1
+      end
+    end
     DEFAULT_TYPE_ALIASES.each { |key, value| @@data_type_aliases[key] ||= value }
     if ::File.exists?(@@data_type_aliases_file)
       begin
@@ -137,6 +151,11 @@ module WinMD
 
   def self.dll_exception?(name : String)
     @@dll_exceptions.includes?(name)
+  end
+
+  # The library to link for a DLL; nil when there is none.
+  def self.dll_library(name : String) : String?
+    @@dll_libraries.fetch(name, name)
   end
 
   def self.get_alias(name : String)
@@ -351,7 +370,7 @@ module WinMD
   def self.resolve_duplicate_symbols
     by_symbol = Hash(String, Array({WinMD::File, WinMD::Function})).new { |h, k| h[k] = [] of {WinMD::File, WinMD::Function} }
     @@files.each do |f|
-      f.functions.each { |fn| by_symbol[fn.c_name] << {f, fn} unless fn.libc_fun || fn.dll_import.empty? }
+      f.functions.each { |fn| by_symbol[fn.c_name] << {f, fn} unless fn.libc_fun || fn.runtime_dll || fn.dll_import.empty? }
     end
     by_symbol.each do |symbol, decls|
       next if decls.map { |(_, fn)| fn.dll_import }.uniq.size < 2

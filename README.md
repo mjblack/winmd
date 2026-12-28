@@ -39,9 +39,24 @@ bin/winmd generate --source-format winmd --module-name WinRT C:/Windows/System32
 The last path is the destination. It can be left out, and is then `win32cr`.
 
 Both flows read the optional override files (`data_type_aliases.json`,
-`dll_exceptions.json`, `dll_architectures.json`, `fun_exceptions.json`,
-`overrides.json`) from the current directory, so run the generator from the
-directory that holds them. Examples live in `examples/overrides`.
+`dll_exceptions.json`, `dll_libraries.json`, `dll_architectures.json`,
+`fun_exceptions.json`, `overrides.json`) from the current directory, so run the
+generator from the directory that holds them. Examples live in
+`examples/overrides`.
+
+### Import libraries
+
+A DLL is linked through the import library with its name: `kernel32.dll` through
+`kernel32.lib`. `dll_libraries.json` lists the DLLs for which that is wrong:
+
+```json
+{ "winspool.drv": "winspool", "sechost": null }
+```
+
+Names are lowercase, without `.dll` but with any other extension. With `null`
+there is no import library. The functions of that DLL are then loaded the first
+time they are called, and calling one raises a `RuntimeError` where the DLL or
+the function does not exist.
 
 ### Architecture differences
 
