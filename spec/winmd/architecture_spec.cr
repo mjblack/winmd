@@ -52,6 +52,18 @@ module WinMD::ArchitectureSpec
       render(["Arm64"], arm64).should contain("{% if flag?(:aarch64) %}")
     end
 
+    it "guards architecture-specific interfaces" do
+      interface = {"Name" => "IThing", "Architectures" => ["X64"], "Platform" => nil, "Kind" => "Com", "Guid" => nil,
+                   "Attrs" => [] of String, "Interface" => nil, "Methods" => [] of String}.to_json
+      json = %({"Constants": [], "Types": [#{interface}], "Functions": [], "UnicodeAliases": []})
+      source = WinMD::File.from_json(json, "System.Hypervisor.json").com_interfaces.first.render
+      {"x86_64-windows-msvc" => true, "aarch64-windows-msvc" => false}.each do |target, defined|
+        success, output = compile("module Hypervisor\n#{source}\nend\nHypervisor::IThing\n", target)
+        success.should eq(defined), "#{target}: #{output}"
+        output.should contain("undefined constant Hypervisor::IThing") unless defined
+      end
+    end
+
     it "leaves enums for all architectures unguarded" do
       render([] of String, x64).should_not contain("{%")
     end

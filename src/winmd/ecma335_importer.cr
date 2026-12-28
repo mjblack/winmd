@@ -60,10 +60,35 @@ class WinMD::Ecma335Importer
   # TypeDef flag of types that follow the Windows Runtime ABI.
   WINDOWS_RUNTIME = 0x4000_u32
 
+  # A method in terms of the signatures it has in the Windows Runtime ABI.
+  record AbiParam, name : String, signature : String, output : Bool = false
+  record AbiMethod, name : String, return_type : String, params = [] of AbiParam
+
+  # The first vtable entries of every COM object, and of every Windows Runtime
+  # interface. Metadata for the Windows Runtime leaves them out.
+  IUNKNOWN = [
+    AbiMethod.new("QueryInterface", "int32", [
+      AbiParam.new("riid", "ptr(valuetype(System.Guid))"),
+      AbiParam.new("ppvObject", "ptr(ptr(void))", output: true),
+    ]),
+    AbiMethod.new("AddRef", "uint32"),
+    AbiMethod.new("Release", "uint32"),
+  ]
+  IINSPECTABLE = IUNKNOWN + [
+    AbiMethod.new("GetIids", "int32", [
+      AbiParam.new("iidCount", "ptr(uint32)", output: true),
+      AbiParam.new("iids", "ptr(ptr(valuetype(System.Guid)))", output: true),
+    ]),
+    AbiMethod.new("GetRuntimeClassName", "int32", [AbiParam.new("className", "ptr(string)", output: true)]),
+    AbiMethod.new("GetTrustLevel", "int32", [AbiParam.new("trustLevel", "ptr(int32)", output: true)]),
+  ]
+
   # Resolution context for type references inside a namespace: nested types
   # are referenced by bare name, so the enclosing chain must be known. `input`
   # is the file being read: metadata tokens are only unique within one.
-  record Context, namespace : String, input : Int32, parents : Array(String) = [] of String
+  # `generics` names the type parameters of the interface being read.
+  record Context, namespace : String, input : Int32, parents : Array(String) = [] of String,
+    generics : Array(String) = [] of String
 
   # A type and the index of the file that defines it.
   record Source, type : Ecma335::ApiType, input : Int32
@@ -209,6 +234,8 @@ class WinMD::Ecma335Importer
 
     if t.enum?
       emit_enum(j, t)
+    elsif windows_runtime?(t) && (t.delegate? || t.interface?)
+      emit_runtime_interface(j, t, ctx)
     elsif t.delegate?
       emit_function_pointer(j, t, ctx)
     elsif t.interface?
@@ -358,6 +385,88 @@ class WinMD::Ecma335Importer
               j.field "Platform", platform_of(m)
               j.field "Attrs" { j.array { attribute_names(m).each { |a| j.string a } } }
               j.field "Params" { emit_params(j, m, ctx) }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  # A Windows Runtime interface, or a delegate, which is a COM object with a
+  # single method. The interfaces that the metadata lists for an interface are
+  # ones its objects also implement, not ones whose methods it inherits.
+  private def emit_runtime_interface(j : JSON::Builder, t : Ecma335::ApiType, ctx : Context) : Nil
+    ctx = Context.new(ctx.namespace, ctx.input, generics: t.generic_params)
+    own = t.methods.reject { |m| m.name == ".ctor" }
+    j.object do
+      emit_common_header(j, t, t.name, "Com")
+      j.field "Guid", t.attribute?("Guid").try(&.value)
+      j.field "Attrs" { j.array { attribute_names(t).each { |a| j.string a } } }
+      j.field "GenericParams" { j.array { t.generic_params.each { |name| j.string name } } }
+      j.field "Interface", nil
+      j.field "Methods" do
+        j.array do
+          (t.delegate? ? IUNKNOWN : IINSPECTABLE).each { |m| emit_abi_method(j, m, nil, ctx) }
+          own.each { |m| emit_abi_method(j, abi_method(m), m, ctx) }
+        end
+      end
+    end
+  end
+
+  # Metadata has the signature as languages show it. In the ABI every method
+  # returns an HRESULT, the return value is a last out parameter, and an array
+  # is a length and a pointer.
+  private def abi_method(m : Ecma335::ApiMethod) : AbiMethod
+    params = m.params.flat_map { |p| abi_params(p.name, strip_modifiers(p.signature_type || "void"), p.out?) }
+    result = strip_modifiers(m.signature.try(&.return_type) || "void")
+    unless result == "void"
+      name = "result"
+      while params.any? { |p| p.name == name || p.name == "#{name}Length" }
+        name += "_"
+      end
+      params.concat(abi_params(name, "byref(#{result})", true))
+    end
+    AbiMethod.new(m.name, "int32", params)
+  end
+
+  private def abi_params(name : String, signature : String, output : Bool) : Array(AbiParam)
+    if signature.starts_with?("byref(szarray(")
+      # The callee allocates the array.
+      element = signature["byref(szarray(".size...-2]
+      [AbiParam.new("#{name}Length", "ptr(uint32)", true), AbiParam.new(name, "ptr(ptr(#{element}))", true)]
+    elsif signature.starts_with?("szarray(")
+      # The caller owns the array, whether the callee reads or fills it.
+      element = signature["szarray(".size...-1]
+      [AbiParam.new("#{name}Length", "uint32"), AbiParam.new(name, "ptr(#{element})", output)]
+    else
+      [AbiParam.new(name, signature, output)]
+    end
+  end
+
+  # `cmod_opt(token, type)` and `cmod_reqd(token, type)` -> `type`
+  private def strip_modifiers(signature : String) : String
+    while (parts = split_signature(signature)) && parts[0].in?("cmod_opt", "cmod_reqd")
+      signature = parts[1].partition(',')[2].strip
+    end
+    signature
+  end
+
+  private def emit_abi_method(j : JSON::Builder, abi : AbiMethod, m : Ecma335::ApiMethod?, ctx : Context) : Nil
+    j.object do
+      j.field "Name", abi.name
+      j.field "SetLastError", false
+      j.field "ReturnType" { emit_type_ref(j, abi.return_type, ctx) }
+      j.field "ReturnAttrs" { j.array { } }
+      j.field "Architectures" { j.array { } }
+      j.field "Platform", nil
+      j.field "Attrs" { j.array { attribute_names(m).each { |a| j.string a } if m } }
+      j.field "Params" do
+        j.array do
+          abi.params.each do |p|
+            j.object do
+              j.field "Name", p.name
+              j.field "Type" { emit_type_ref(j, p.signature, ctx) }
+              j.field "Attrs" { j.array { j.string(p.output ? "Out" : "In") } }
             end
           end
         end
@@ -551,6 +660,11 @@ class WinMD::Ecma335Importer
       return emit_native(j, primitive)
     end
 
+    # A type parameter, which a return type has by name.
+    if name = ctx.generics.find { |g| g == sig } || sig.match(/\Avar\((\d+)\)\z/).try { |m| ctx.generics[m[1].to_i]? }
+      return emit_native(j, name)
+    end
+
     case sig
     when "string", "object", "typedbyref"
       return emit_pointer(j) { emit_native(j, "Void") }
@@ -624,8 +738,12 @@ class WinMD::Ecma335Importer
     emit_api_ref(j, name, kind, self.class.api_name(namespace), [] of String)
   end
 
+  private def windows_runtime?(t : Ecma335::ApiType) : Bool
+    (t.flags & WINDOWS_RUNTIME) != 0
+  end
+
   private def windows_runtime_object?(t : Ecma335::ApiType) : Bool
-    (t.flags & WINDOWS_RUNTIME) != 0 && !t.enum? && !t.value_type?
+    windows_runtime?(t) && !t.enum? && !t.value_type?
   end
 
   private def emit_api_ref(j : JSON::Builder, name : String, target_kind : String, api : String, parents : Array(String)) : Nil
