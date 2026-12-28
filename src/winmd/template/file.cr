@@ -102,7 +102,7 @@ class WinMD::File < WinMD::Base
     @api = filename.gsub(".json", "")
     _filename = @orig_file_name.underscore.gsub(".", "/")
     _dir = ::File.dirname(_filename)
-    @file_path = "src/" + WinMD.top_level_namespace.downcase 
+    @file_path = "src/" + WinMD.output_dir.to_s
     if _dir == "."
       @rel_path = ""
     else
@@ -138,7 +138,7 @@ class WinMD::File < WinMD::Base
   # written next to the top-level namespace file.
   def libc_requires : Array(String)
     wrappers = @functions.select(&.libc_wrapper?)
-    return [] of String if wrappers.empty?
+    return [] of String if wrappers.empty? && @functions.none?(&.runtime_dll)
     paths = wrappers.map { |f| f.libc_signature.not_nil!.require_path }.uniq.sort
     depth = @rel_path.empty? ? 0 : @rel_path.count('/') + 1
     paths << "./" + "../" * depth + "libc_bridge.cr"

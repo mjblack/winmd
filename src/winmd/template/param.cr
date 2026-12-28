@@ -31,6 +31,12 @@ class WinMD::Param < WinMD::Base
     end
   end
 
+  # The parameter's Crystal type, as `render` writes it after the colon.
+  def crystal_type : String
+    return @override_type unless @override_type.empty?
+    @type.pointer? ? "#{@type.render}*" : @type.render.to_s
+  end
+
   def render_comment
     ECR.render "./src/winmd/ecr/param_comment.ecr"
   end

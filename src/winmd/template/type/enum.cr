@@ -27,7 +27,44 @@ class WinMD::Type::Enum < WinMD::Type
 
   def after_initialize
     @name = WinMD.fix_type_name(@name)
+    reconcile_flags_members if @flags
   end
+
+  # Crystal generates `None` (0) and `All` (every member OR'd together) for
+  # `@[Flags]` enums and rejects an explicit `All`, or a non-zero `None`.
+  # A member equal to the generated one is skipped; one with a different
+  # value is renamed `All_` / `None_` so the value isn't lost. Members are
+  # skipped rather than removed so override indices stay valid.
+  private def reconcile_flags_members
+    bits = INTEGER_BITS[integer_base]? || 32
+    mask = (Int128.new(1) << bits) - 1
+    masked = ->(m : EnumMember) { m.value.to_i128?.try { |v| v & mask } }
+    combined = @members.reject { |m| m.name.in?("All", "None") }
+      .compact_map { |m| masked.call(m) }
+      .reduce(Int128.new(0)) { |acc, v| acc | v }
+
+    @members.each do |m|
+      case m.name
+      when "None"
+        masked.call(m) == 0 ? (m.skip = true) : (m.name = "None_")
+      when "All"
+        masked.call(m) == combined ? (m.skip = true) : (m.name = "All_")
+      end
+    end
+
+    # Crystal rejects an enum with no members (and doesn't count `None`).
+    # With only `None = 0` / an all-zero `All` there are no flag bits, so
+    # render it as a plain enum with its members as declared.
+    if @members.all?(&.skip)
+      @flags = false
+      @members.each { |m| m.skip = false }
+    end
+  end
+
+  private INTEGER_BITS = {
+    "Int8" => 8, "UInt8" => 8, "Int16" => 16, "UInt16" => 16,
+    "Int32" => 32, "UInt32" => 32, "Int64" => 64, "UInt64" => 64,
+  }
 
   def render
     if @members.empty?

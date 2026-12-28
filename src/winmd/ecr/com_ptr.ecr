@@ -23,9 +23,9 @@ module <%= WinMD.top_level_namespace %>
       release
     end
 
-    def self.new(clsid : LibC::GUID, iid : LibC::GUID, clsctx : Win32cr::System::Com::CLSCTX = Win32cr::System::Com::CLSCTX::CLSCTX_ALL)
-      result = Win32cr::System::Com::C.CoCreateInstance(pointerof(clsid), nil, clsctx, pointerof(iid), out ptr)
-      unless result == Win32cr::Foundation::S_OK
+    def self.new(clsid : LibC::GUID, iid : LibC::GUID, clsctx : <%= WinMD.top_level_namespace %>::System::Com::CLSCTX = <%= WinMD.top_level_namespace %>::System::Com::CLSCTX::CLSCTX_ALL)
+      result = <%= WinMD.top_level_namespace %>::System::Com::C.CoCreateInstance(pointerof(clsid), nil, clsctx, pointerof(iid), out ptr)
+      unless result == <%= WinMD.top_level_namespace %>::Foundation::S_OK
         raise RuntimeError.new "Failed to create COM instance. (error #{result})"
       end
       new(ptr.as(Pointer(T)))

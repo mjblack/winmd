@@ -167,8 +167,14 @@ class WinMD::Ecma335Importer
     end
   end
 
+  # A generic type definition's ECMA-335 name carries its arity after a
+  # backtick (`IVector`1`, `IMap`2`), which is not valid in a Crystal name.
+  def self.type_name(name : String) : String
+    name.sub(/`\d+\z/, "")
+  end
+
   private def emit_common_header(j : JSON::Builder, t : Ecma335::ApiAttributed, name : String, kind : String) : Nil
-    j.field "Name", name
+    j.field "Name", self.class.type_name(name)
     j.field "Architectures" { emit_architectures(j, t) }
     j.field "Platform", platform_of(t)
     j.field "Kind", kind
@@ -203,7 +209,7 @@ class WinMD::Ecma335Importer
   end
 
   private def emit_struct(j : JSON::Builder, t : Ecma335::ApiType, ctx : Context) : Nil
-    inner = Context.new(ctx.namespace, ctx.parents + [t.name])
+    inner = Context.new(ctx.namespace, ctx.parents + [self.class.type_name(t.name)])
     j.object do
       emit_common_header(j, t, t.name, t.union? ? "Union" : "Struct")
       j.field "Size", t.class_size || 0
@@ -527,7 +533,7 @@ class WinMD::Ecma335Importer
         return emit_pointer(j) { emit_native(j, "Void") }
       end
       # Nested type, referenced by bare name from inside its enclosing struct.
-      return emit_api_ref(j, full_name, "Default", self.class.api_name(ctx.namespace), ctx.parents)
+      return emit_api_ref(j, self.class.type_name(full_name), "Default", self.class.api_name(ctx.namespace), ctx.parents)
     end
 
     target = @api.type?(full_name)

@@ -15,6 +15,10 @@ class WinMD::Type::Enum::EnumMember < WinMD::Base
   @[JSON::Field(ignore: true)]
   property override_value : String = ""
 
+  # Not rendered: e.g. a flags enum's `None`/`All` that Crystal generates itself.
+  @[JSON::Field(ignore: true)]
+  property skip : Bool = false
+
   def after_initialize
     @name = WinMD.fix_type_name(@name)
   end
