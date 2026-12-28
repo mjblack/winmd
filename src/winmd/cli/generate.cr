@@ -56,13 +56,12 @@ module WinMD
         long: debug
 
       define_argument source_dir : String,
-        description: "Source directory with JSON files, or path to a .winmd file when --source-format=winmd",
+        description: "Source directory with JSON files; with --source-format=winmd, one or more .winmd files or directories holding them",
         required: false
 
       define_argument dest_dir : String,
-        description: "Destination directory for rendered Crystal library. Source files will be in $DEST_DIR/src/$MODULE_NAME",
-        required: false,
-        default: "win32cr"
+        description: "Destination directory for rendered Crystal library, after all sources (default: win32cr). Source files will be in $DEST_DIR/src/$MODULE_NAME",
+        required: false
 
       def run
         case flags.handle_fun
@@ -90,32 +89,18 @@ module WinMD
         end
         WinMD.write_com_ptr = !flags.skip_com_ptr
         WinMD.write_macros = !flags.skip_macros
-        src = begin
-          if str = arguments.source_dir
-            Path.new(str)
-          else
-            puts "Error: Must supply source directory"
-            puts help
-            exit 1
-          end
+        paths = [arguments.source_dir, arguments.dest_dir].compact + arguments.rest
+        if paths.empty?
+          puts "Error: Must supply source directory"
+          puts help
+          exit 1
         end
-        dst = begin
-          if str = arguments.dest_dir
-            Path.new(str)
-          else
-            puts "Error: Must supply destination directory"
-            puts help
-            exit 1
-          end
-        end
+        inputs, dst = WinMD::InputFiles.split(paths)
 
-        Log.debug { "Source path: #{src.to_s}" }
+        Log.debug { "Source paths: #{inputs.join(", ")}" }
         Log.debug { "Source format: #{flags.source_format}" }
         Log.debug { "Top level namespace: #{WinMD.top_level_namespace}" }
         Log.debug { "Output directory: #{dst.to_s}\\src\\#{WinMD.output_dir}" }
-
-        # files = [] of WinMD::TFile
-        json_path = Path.new(src).join("**/*.json")
 
         elapsed_time = Time.measure do
           Log.debug { "Initialized" }
@@ -128,11 +113,21 @@ module WinMD
           end
           case flags.source_format
           when "json"
+            if inputs.size > 1
+              STDERR.puts "Error: --source-format json takes one source directory"
+              exit 1
+            end
             Log.debug { "Phase 1 - Processing JSON Files" }
-            WinMD.process_json_files(json_path)
+            WinMD.process_json_files(inputs.first.join("**/*.json"))
           when "winmd"
-            Log.debug { "Phase 1 - Processing WinMD File" }
-            WinMD.process_winmd_file(src, flags.dump_json.empty? ? nil : Path.new(flags.dump_json), flags.associated_enums)
+            begin
+              files = WinMD::InputFiles.expand(inputs)
+            rescue e : ArgumentError
+              STDERR.puts "Error: #{e.message}"
+              exit 1
+            end
+            Log.debug { "Phase 1 - Processing WinMD Files" }
+            WinMD.process_winmd_files(files, flags.dump_json.empty? ? nil : Path.new(flags.dump_json), flags.associated_enums)
           else
             puts "Error: unsupported --source-format '#{flags.source_format}'. Expected 'json' or 'winmd'."
             exit 1

@@ -30,7 +30,13 @@ bin/winmd generate ./path/to/json ./out
 
 # Native WinMD flow
 bin/winmd generate --source-format winmd ./winmd/Windows.Win32.winmd ./out
+
+# Several WinMD files, or a directory of them, as one library
+bin/winmd generate --source-format winmd --module-name WinRT Windows.UI.winmd Windows.Foundation.winmd ./out
+bin/winmd generate --source-format winmd --module-name WinRT C:/Windows/System32/WinMetadata ./out
 ```
+
+The last path is the destination. It can be left out, and is then `win32cr`.
 
 Both flows read the optional override files (`data_type_aliases.json`,
 `dll_exceptions.json`, `fun_exceptions.json`, `overrides.json`) from the
@@ -56,6 +62,21 @@ Extra flags for this mode:
   an `AssociatedEnum` attribute as that enum. Current metadata declares these
   as plain integers; the flag reproduces the enum-typed signatures that older
   metadata (and win32json builds based on it) had.
+
+Several `.winmd` files are imported as one API:
+
+- Namespaces that the files share become one Crystal file.
+- References to types in another file resolve. Structs and enums that none of
+  the files define are written as `Void*`, which can have the wrong size, so
+  the generator prints a warning with their namespaces. Add the files that
+  define them.
+- A type, function or constant that several files define is taken from the
+  first one. The generator prints how many types that affects.
+
+Windows Runtime metadata (`Windows.UI`, `Windows.Foundation`, ...) gives usable
+structs and enums, but its interfaces cannot be called yet: the generated
+vtables do not start with the `IInspectable` methods, and return values are not
+passed through an out parameter.
 
 GUID-valued constants are emitted as `LibC::GUID` values, and `PROPERTYKEY` /
 `DEVPROPKEY` constants as struct values, in addition to what the JSON flow

@@ -27,6 +27,7 @@ require "./winmd/template/include"
 require "./winmd/template/unicode_alias"
 require "./winmd/guid"
 require "./winmd/ecma335_importer"
+require "./winmd/input_files"
 
 module WinMD
   VERSION = {{ `shards version #{__DIR__}`.chomp.stringify }}
@@ -203,9 +204,19 @@ module WinMD
   end
 
   def self.process_winmd_file(path : Path, dump_dir : Path? = nil, associated_enums : Bool = false)
+    process_winmd_files([path], dump_dir, associated_enums)
+  end
+
+  # Imports the given files as one API; see `Ecma335Importer`.
+  def self.process_winmd_files(paths : Array(Path), dump_dir : Path? = nil, associated_enums : Bool = false)
+    current = nil
     begin
-      parsed = Ecma335.parse(path.to_s)
-      importer = WinMD::Ecma335Importer.new(parsed)
+      assemblies = paths.map do |path|
+        current = path
+        Ecma335.parse(path.to_s)
+      end
+      current = nil
+      importer = WinMD::Ecma335Importer.new(assemblies)
       importer.associated_enums = associated_enums
       if dump_dir
         Log.debug { "Dumping intermediate JSON to #{dump_dir}" }
@@ -214,11 +225,24 @@ module WinMD
       importer.import.each do |file|
         WinMD.add_file(file)
       end
+      report_import_problems(importer)
     rescue e : Exception
-      puts "Error while processing WinMD file: #{path}"
+      puts "Error while processing WinMD file: #{current || paths.join(", ")}"
       puts e.message
       puts e.backtrace
       exit 1
+    end
+  end
+
+  private def self.report_import_problems(importer : Ecma335Importer) : Nil
+    unless (duplicates = importer.duplicate_types).empty?
+      STDERR.puts "Warning: #{duplicates.size} type(s) are defined in more than one input file; the first definition was used."
+    end
+    unless (missing = importer.missing_value_types).empty?
+      STDERR.puts "Warning: #{missing.size} struct(s) or enum(s) are not defined in any input file and were written as Void*, which may have the wrong size:"
+      missing.map { |name| name.rpartition('.').first }.tally.to_a.sort.each do |namespace, count|
+        STDERR.puts "  #{namespace}: #{count}"
+      end
     end
   end
 
