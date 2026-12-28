@@ -198,6 +198,16 @@ module WinMD::Ecma335ImporterSpec
       status.success?.should be_true, output.to_s
     end
 
+    it "renders per-architecture types that compile for x64 and ARM64" do
+      WinMD.write_files(out_dir)
+      {"x86_64-windows-msvc" => "system/hypervisor", "aarch64-windows-msvc" => "system/com"}.each do |target, path|
+        source = out_dir.join("src", "win32cr", "#{path}.cr")
+        output = IO::Memory.new
+        status = Process.run("crystal", ["build", "--no-codegen", "--target", target, source.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+        status.success?.should be_true, "#{path} for #{target}: #{output}"
+      end
+    end
+
     it "renders LibC wrappers that all type-check when called" do
       WinMD.write_files(out_dir)
       calls = 0

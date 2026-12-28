@@ -1,4 +1,5 @@
 class WinMD::Type::Enum < WinMD::Type
+  include WinMD::Architecture
 
   @[JSON::Field(key: "Name")]
   property name : String

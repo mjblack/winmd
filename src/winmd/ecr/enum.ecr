@@ -1,3 +1,6 @@
+<% if architectures? -%>
+<%= pad %>{% if <%= render_arches.join(" || ") %> %}
+<% end -%>
 <% if @flags -%>
 <%= pad %>@[Flags]
 <% end -%>
@@ -5,4 +8,5 @@
 <% @members.each do |v| -%>
 <%= pad(4) %><%= v.render %>
 <% end -%>
-<%= pad %>end
+<%= pad %>end<% if architectures? %>
+<%= pad %>{% end %}<% end %>
