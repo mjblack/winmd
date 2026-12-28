@@ -50,6 +50,12 @@ class WinMD::Method < WinMD::Base
     end
   end
 
+  # How to read this method's entry from the vtable, a `record`. Those define
+  # `clone` and `copy_with` themselves, which hides entries of that name.
+  def vtable_entry : String
+    @name.in?("clone", "copy_with") ? "@#{@name}" : @name
+  end
+
   def render_proc
     render_proc(@interface)
   end

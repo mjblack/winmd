@@ -235,6 +235,20 @@ module WinMD::Ecma335ImporterSpec
       status.success?.should be_true, output.to_s
     end
 
+    it "renders interface methods named Clone that compile when called" do
+      WinMD.write_files(out_dir)
+      driver = out_dir.join("clone.cr")
+      ::File.write(driver, <<-CR)
+        require "./src/win32cr/system/com"
+        stream = uninitialized Win32cr::System::Com::IStream*
+        copy = Pointer(Void).null
+        stream.value.clone(stream, pointerof(copy))
+        CR
+      output = IO::Memory.new
+      status = Process.run("crystal", ["build", "--no-codegen", driver.to_s], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+      status.success?.should be_true, output.to_s
+    end
+
     it "loads a C symbol another DLL also exports at runtime instead of declaring it twice" do
       WinMD.write_files(out_dir)
       dsound = ::File.read(out_dir.join("src", "win32cr", "media", "audio", "direct_sound.cr"))
