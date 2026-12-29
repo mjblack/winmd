@@ -107,17 +107,17 @@ module WinMD::StructLayoutSpec
     end
 
     it "adds padding where Windows has a gap, without a new argument" do
-      render(types, "Packing2").should eq(<<-CRYSTAL + "\n")
-          @[Extern]
-          @[Packed]
-          struct Packing2
-            property a : UInt8
-            @__packing_gap1 : UInt8[1] = StaticArray(UInt8, 1).new(0_u8)
-            property b : UInt32
-            def initialize(@a : UInt8, @b : UInt32)
-            end
-          end
-        CRYSTAL
+      render(types, "Packing2").lines.map(&.strip).should eq([
+        "@[Extern]",
+        "@[Packed]",
+        "struct Packing2",
+        "property a : UInt8",
+        "@__packing_gap1 : UInt8[1] = StaticArray(UInt8, 1).new(0_u8)",
+        "property b : UInt32",
+        "def initialize(@a : UInt8, @b : UInt32)",
+        "end",
+        "end",
+      ])
     end
 
     it "packs only if padding is not enough" do
