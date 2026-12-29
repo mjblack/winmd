@@ -16,6 +16,11 @@ class WinMD::Function < WinMD::Base
   @[JSON::Field(key: "DllImport")]
   property dll_import : String
 
+  # What the DLL exports the function as, if that is not `name`: another name, or
+  # a number such as `#660`.
+  @[JSON::Field(key: "EntryPoint")]
+  property entry_point : String? = nil
+
   @[JSON::Field(key: "ReturnType")]
   property return_type : WinMD::Type
 
@@ -42,7 +47,14 @@ class WinMD::Function < WinMD::Base
   @[JSON::Field(ignore: true)]
   getter override_return_type : String = ""
 
-  # Set when there is no import library for the DLL (`dll_libraries.json`), or
+  # Library to link; see `WinMD.dll_library`.
+  @[JSON::Field(ignore: true)]
+  getter library : String? = nil
+
+  # Set for functions that are loaded at runtime even if the program is linked with
+  # the import libraries (`WinMD.link_flag`).
+  #
+  # That is when there is no import library for the function (`dll_libraries.json`), or
   # when another DLL exports a function with the same C name: Crystal
   # allows one `fun` per C symbol in a program (and two import libraries
   # exporting it would be ambiguous at link time), so this one is not
@@ -56,26 +68,22 @@ class WinMD::Function < WinMD::Base
 
   def after_initialize
     super
-    if WinMD::Fun.exception?(@name)
-      @libc_fun = true
-      @libc_signature = WinMD::Fun.libc_signature?(@name)
-    end
-    @dll_import = normalize_dll_import(@dll_import)
-    if @architectures.empty? && (architectures = WinMD.dll_architectures[@dll_import]?)
-      @architectures = architectures
-    end
-    unless @libc_fun || @dll_import.empty? || WinMD.dll_library(@dll_import)
-      @runtime_dll = @dll_import
-    end
+    resolve_import(@name)
     @fun_alias = @name.underscore
   end
 
-  private def normalize_dll_import(value : String) : String
-    normalized = value.downcase.strip
-    normalized = normalized.sub(/\.dll$/, "")
-    return "" if normalized.starts_with?("api-ms-")
-    return "" if normalized.starts_with?("ext-ms-")
-    normalized
+  # Finds out how to reach the function: through Crystal's LibC, through an
+  # import library or by loading it at runtime. `metadata_name` is the name to
+  # look up in `dll_libraries.json`.
+  private def resolve_import(metadata_name : String) : Nil
+    @dll_import = @dll_import.downcase.strip.sub(/\.dll$/, "")
+    if @architectures.empty? && (architectures = WinMD.dll_architectures[@dll_import]?)
+      @architectures = architectures
+    end
+    @library = WinMD.dll_library(@dll_import, metadata_name)
+    @libc_fun = WinMD::Fun.exception?(c_name)
+    @libc_signature = @libc_fun ? WinMD::Fun.libc_signature?(c_name) : nil
+    @runtime_dll = @libc_fun || @library ? nil : @dll_import
   end
 
   def apply_overrides
@@ -109,6 +117,14 @@ class WinMD::Function < WinMD::Base
       when WinMD::FunOverride::Rule::Type::Architectures
         Log.trace { "Limiting #{@name} to #{override.rule.architectures.join(", ")}" }
         @architectures = override.rule.architectures
+      when WinMD::FunOverride::Rule::Type::Dll
+        Log.trace { "Applying DLL override for #{@name} -> #{override.rule.value}" }
+        @dll_import = override.rule.value
+        resolve_import(override.name)
+      when WinMD::FunOverride::Rule::Type::ExportName
+        Log.trace { "Applying export name override for #{@name} -> #{override.rule.value}" }
+        @entry_point = override.rule.value
+        resolve_import(override.name)
       end
     end
   end
@@ -119,28 +135,37 @@ class WinMD::Function < WinMD::Base
     @params.each { |x| x.file = file }
   end
 
-  # The C symbol this function binds to.
+  # The C symbol this function binds to. Import libraries have a name even for a
+  # function that its DLL only exports by number.
   def c_name : String
+    if (entry_point = @entry_point) && !(entry_point.starts_with?('#') && @library)
+      return entry_point
+    end
+    declared_name
+  end
+
+  private def declared_name : String
     @override_name.empty? ? @name : @override_name
   end
 
-  # File name of the DLL to load at runtime; names from the metadata keep any
+  # File name of the DLL to load the function from; names from the metadata keep any
   # extension other than .dll.
-  def runtime_dll_file : String
-    @runtime_dll.not_nil!.sub(/(?<!\.ax|\.cpl|\.drv|\.ocx)\z/, ".dll")
+  def dll_file : String
+    @dll_import.sub(/(?<!\.ax|\.cpl|\.drv|\.exe|\.ocx)\z/, ".dll")
   end
 
-  # Body of a wrapper for a function loaded at runtime (see `runtime_dll`).
-  #
-  # A callback is passed and returned as `Void*`, see `Param#callback?`.
-  def runtime_call : String
-    bridge = "#{WinMD.top_level_namespace}::LibCBridge"
-    return_type = wrapper_return_type
-    returns_callback = @override_return_type.empty? && @return_type.as?(WinMD::Type::ApiRef).try(&.function_pointer?)
-    proc_types = @params.map(&.proc_type)
-    proc_types << (returns_callback ? "Void*" : return_type == "Void" ? "Nil" : return_type)
-    call = %(#{bridge}.proc("#{runtime_dll_file}", "#{c_name}", Proc(#{proc_types.join(", ")})).call(#{@params.map(&.proc_argument).join(", ")}))
-    returns_callback ? "#{return_type}.new(#{call}, ::Pointer(Void).null)" : call
+  # True when the wrapper goes through `LibCBridge.call`; false if Crystal's LibC
+  # has the function, or the metadata has no DLL for it.
+  def bridge_call? : Bool
+    !@libc_fun && !@dll_import.empty?
+  end
+
+  # Body of a wrapper that calls the C function.
+  def bridge_call : String
+    arguments = [@params.empty? ? "C.#{declared_name}" : "C.#{declared_name}(#{@params.map(&.argument_name).join(", ")})", dll_file.inspect]
+    arguments << @entry_point.inspect if @entry_point
+    arguments << "link: false" if @runtime_dll
+    "#{WinMD.top_level_namespace}::LibCBridge.call #{arguments.join(", ")}"
   end
 
   def wrapper_name : String

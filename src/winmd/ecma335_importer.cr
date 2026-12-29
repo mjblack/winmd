@@ -483,6 +483,9 @@ class WinMD::Ecma335Importer
       j.field "Name", m.name
       j.field "SetLastError", m.set_last_error?
       j.field "DllImport", dll_import_name(m.native_module)
+      if (entry_point = m.native_import) && entry_point != m.name
+        j.field "EntryPoint", entry_point
+      end
       j.field "ReturnType" { emit_type_ref(j, m.signature.try(&.return_type), ctx) }
       j.field "ReturnAttrs" { emit_return_attrs(j, m) }
       j.field "Architectures" { emit_architectures(j, m) }

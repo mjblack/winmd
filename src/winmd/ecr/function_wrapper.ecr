@@ -8,15 +8,15 @@
 <%= pad(4) %><%= libc_call %>
 <%= pad(4) %>{% end %}
 <%= pad %>end
-<% elsif @runtime_dll -%>
+<% elsif bridge_call? -%>
 <% if @symbol_also_in -%>
-<%= pad %># Loaded from `<%= runtime_dll_file %>` at runtime: `<%= @symbol_also_in %>.dll` exports a different `<%= c_name %>`.
-<% else -%>
-<%= pad %># Loaded from `<%= runtime_dll_file %>` at runtime: there is no import library for it.
+<%= pad %># Loaded from `<%= dll_file %>` at runtime: `<%= @symbol_also_in %>.dll` exports a different `<%= c_name %>`.
+<% elsif @runtime_dll -%>
+<%= pad %># Loaded from `<%= dll_file %>` at runtime: there is no import library for it.
 <% end -%>
 <%= pad %>def <%= wrapper_name %><% if @params.any? %>(<%= @params.map { |p| p.render }.join(", ") %>)<% end %> : <%= wrapper_return_type %>
 <%= pad(4) %>{% if !flag?(:docs) %}
-<%= pad(4) %><%= runtime_call %>
+<%= pad(4) %><%= bridge_call %>
 <%= pad(4) %>{% end %}
 <%= pad %>end
 <% else -%>

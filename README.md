@@ -44,19 +44,68 @@ Both flows read the optional override files (`data_type_aliases.json`,
 generator from the directory that holds them. Examples live in
 `examples/overrides`.
 
+### How functions are called
+
+A function is loaded from its DLL the first time it is called, so a program
+needs no import libraries and starts even where a DLL or function is missing.
+Calling a function that does not exist raises a `RuntimeError` that names it.
+DLLs are looked for next to the program and in the system directory.
+
+Programs built with `-Dwin32cr_link` link the import libraries instead. The flag
+is named after the root module: with `--module-name WinRT` it is `win_rt_link`.
+
+#### Advanced mode
+
+Programs should call the methods of the modules. If you know what you are doing,
+you can also call the C function itself, `C.Function`. That links the import
+libraries of its module, with or without the flag, and you have to convert
+callbacks and other arguments yourself. Functions without an import library only
+have the method.
+
 ### Import libraries
 
-A DLL is linked through the import library with its name: `kernel32.dll` through
-`kernel32.lib`. `dll_libraries.json` lists the DLLs for which that is wrong:
+When a program links, a DLL is linked through the import library with its name:
+`kernel32.dll` through `kernel32.lib`. `dll_libraries.json` lists the DLLs and
+functions for which that is wrong:
 
 ```json
-{ "winspool.drv": "winspool", "sechost": null }
+{
+  "winspool.drv": "winspool",
+  "sechost": null,
+  "api-ms-win-core-path-l1-1-0": "pathcch",
+  "kernel32": { "LZClose": "lz32", "GetConsoleFontInfo": null }
+}
 ```
 
-Names are lowercase, without `.dll` but with any other extension. With `null`
-there is no import library. The functions of that DLL are then loaded the first
-time they are called, and calling one raises a `RuntimeError` where the DLL or
-the function does not exist.
+- Names are lowercase, without `.dll` but with any other extension.
+- With `null` there is no import library, and the functions are loaded even with
+  the flag.
+- An object lists single functions by their name in the metadata. `*` stands for
+  the others, which otherwise use the library with the name of the DLL.
+- API sets (`api-ms-*`, `ext-ms-*`) have no library with their name. One that is
+  not listed is not linked, so its functions have to be in a library that the
+  program links anyway.
+
+The metadata sometimes names the wrong DLL, or not the name that the DLL
+exports. `overrides.json` has two rules for that:
+
+| `rule.type` | Effect |
+|---|---|
+| `dll` | The function is in the DLL `value` |
+| `export_name` | The DLL exports the function as `value`; `#` and a number for one that is exported without a name |
+
+```json
+{
+  "name": "GetConsoleKeyboardLayoutNameW",
+  "namespace": "Win32cr::System::Console",
+  "type": "function",
+  "rule": {
+    "description": "user32.dll does not export it",
+    "type": "dll",
+    "value": "kernel32"
+  }
+}
+```
 
 ### Callbacks
 

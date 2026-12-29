@@ -54,8 +54,12 @@ class WinMD::Param < WinMD::Base
   # The argument to pass to a `Proc` declared with `proc_type`. `::Pointer`,
   # because there are namespaces named `Pointer`, such as `UI.Input.Pointer`.
   def proc_argument : String
-    name = @override_name.empty? ? @name : @override_name
-    callback? ? "#{WinMD.top_level_namespace}::LibCBridge.arg(#{name}, ::Pointer(Void))" : name
+    callback? ? "#{WinMD.top_level_namespace}::LibCBridge.arg(#{argument_name}, ::Pointer(Void))" : argument_name
+  end
+
+  # Name of the parameter in the generated method.
+  def argument_name : String
+    @override_name.empty? ? @name : @override_name
   end
 
   def render_comment

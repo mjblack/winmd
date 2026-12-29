@@ -52,12 +52,13 @@ module WinMD::ArchitectureOverridesSpec
   end
 
   # The linker command Crystal prints for `target`, or the compiler's error.
-  private def self.compile(source : String, target : String) : {Bool, String}
+  private def self.compile(source : String, target : String, flags = [] of String) : {Bool, String}
     path = ::File.tempname("winmd_architecture_overrides_spec")
-    ::File.write("#{path}.cr", source)
+    bridge = ECR.render("./src/winmd/ecr/libc_bridge.ecr")
+    ::File.write("#{path}.cr", source.gsub(/^require [^\n]*libc_bridge[^\n]*$/m, bridge))
     output = IO::Memory.new
     # The child compiler must not inherit winmd_spec.cr's CRYSTAL_PATH.
-    status = Process.run("crystal", ["build", "--cross-compile", "--target", target, "-o", path, "#{path}.cr"], env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
+    status = Process.run("crystal", ["build", "--cross-compile", "--target", target, "-o", path, "#{path}.cr"] + flags, env: {"CRYSTAL_PATH" => nil}, output: output, error: output)
     {status.success?, output.to_s}
   ensure
     {".cr", ".obj"}.each { |extension| ::File.delete?("#{path}#{extension}") } if path
@@ -73,14 +74,24 @@ module WinMD::ArchitectureOverridesSpec
       code = render(functions: [function("Everywhere", "common.dll"), function("Emulate", "Emulation.dll")], dlls: {"emulation" => ["X64"]})
       call = "Win32cr::System::Hypervisor.emulate\n"
 
-      success, output = compile("#{code}\nWin32cr::System::Hypervisor.everywhere\n#{call}", X64)
+      success, output = compile("#{code}\nWin32cr::System::Hypervisor.everywhere\n#{call}", X64, ["-Dwin32cr_link"])
       success.should be_true, output
       output.should contain("emulation.lib")
       output.should contain("common.lib")
 
-      success, output = compile("#{code}\nWin32cr::System::Hypervisor.everywhere\n", ARM64)
+      success, output = compile("#{code}\nWin32cr::System::Hypervisor.everywhere\n", ARM64, ["-Dwin32cr_link"])
       success.should be_true, output
       output.should_not contain("emulation.lib")
+      output.should contain("common.lib")
+
+      success, output = compile("#{code}\nWin32cr::System::Hypervisor.everywhere\n#{call}", X64)
+      success.should be_true, output
+      output.should_not contain("emulation.lib")
+      output.should_not contain("common.lib")
+
+      # Calling a function of the lib itself links the libraries without the flag.
+      success, output = compile("#{code}\nWin32cr::System::Hypervisor::C.Everywhere\n", X64)
+      success.should be_true, output
       output.should contain("common.lib")
 
       success, output = compile("#{code}\n#{call}", ARM64)

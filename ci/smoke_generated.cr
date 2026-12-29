@@ -3,7 +3,7 @@
 # CI generates bindings into ./out (see .github/workflows/ci.yml) and then
 # runs this program with `crystal run ci/smoke_generated.cr`. Unlike the
 # --no-codegen checks, this links and executes the generated code, so it
-# exercises @[Link] resolution, calling conventions, struct layout, enum
+# exercises loading the functions, calling conventions, struct layout, enum
 # values, GUID constants and COM vtable calls against the real Win32 API.
 #
 # Locally:

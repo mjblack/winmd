@@ -269,7 +269,7 @@ module WinMD::Ecma335ImporterSpec
       dsound.should contain("fun GetDeviceID(")
       tbs = ::File.read(out_dir.join("src", "win32cr", "system", "tpm_base_services.cr"))
       tbs.should_not match(/^\s*fun GetDeviceID\(/m)
-      tbs.should contain(%(Win32cr::LibCBridge.proc("tbs.dll", "GetDeviceID", Proc(UInt8*, UInt32, UInt32*, Win32cr::Foundation::BOOL*, Win32cr::Foundation::HRESULT))))
+      tbs.should contain(%(Win32cr::LibCBridge.call C.GetDeviceID(pbWindowsAIK, cbWindowsAIK, pcbResult, pfProtectedByTPM), "tbs.dll", link: false))
       tbs.should contain(%(require "./../libc_bridge.cr"))
 
       driver = out_dir.join("dup_driver.cr")
