@@ -1,1 +1,1 @@
-<%= @child.render %><% if @size == 0 %>*<% else %>[<%= @size %>]<% end %>
+<% if callback %>Void*<% else %><%= @child.render %><% end %><% if @size == 0 %>*<% else %>[<%= @size %>]<% end %>

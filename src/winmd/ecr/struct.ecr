@@ -5,9 +5,21 @@
 <%= pad %>alias <%= @name %> = Void
 <% else -%>
 <%= pad %>@[Extern<% if is_union? %>(union: true)<% end %>]
+<% if layout.try(&.packed?) -%>
+<%= pad %>@[Packed]
+<% end -%>
 <%= pad %>struct <% if @override_name.empty? %><%= @name %><% else %><%= @override_name %><% end %>
-<%- @fields.each do |f| -%>
+<%- @fields.each_with_index do |f, index| -%>
+<%- if bytes = layout.try(&.padding[index]?) -%>
+<%= f.pad(4) %><%= padding(index, bytes) %>
+<%- end -%>
+<%- if callback = f.type.as?(WinMD::Type::Array).try(&.callback) -%>
+<%= f.pad(4) %># The elements are a `<%= callback.render %>`, passed as its `pointer`.
+<%- end -%>
 <%= f.pad(4) %>property <%= f.render %>
+<%- end -%>
+<%- if bytes = layout.try(&.padding[@fields.size]?) -%>
+<%= pad(4) %><%= padding(@fields.size, bytes) %>
 <%- end -%>
 <% if @nested_types.any? -%>
 <% @nested_types.each do |t| -%>

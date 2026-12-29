@@ -122,6 +122,20 @@ arguments after a callback in the wrong place, so there the callback is `Void*`:
 A callback cannot be a closure. Functions and interface methods raise an
 `ArgumentError` for one; `pointer` does not check.
 
+Crystal also stores a `Proc` in an array as two pointers, so a struct field that
+is an array of callbacks is an array of `Void*`. A comment names their type.
+
+### Struct layouts
+
+Windows packs some structs, so their fields sit closer together than Crystal
+would place them. The generated types follow the metadata: a struct gets
+`@[Packed]` where Windows has smaller gaps than Crystal, and unused bytes named
+`@__packing_gap` where it has larger ones. Those bytes are not arguments of
+`initialize`.
+
+The metadata does not say which types the C headers align with
+`DECLSPEC_ALIGN`; `WinMD::StructLayout::ALIGNMENTS` lists them.
+
 ### Architecture differences
 
 The metadata does not always say that something only exists on some
