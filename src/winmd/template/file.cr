@@ -81,11 +81,11 @@ class WinMD::File < WinMD::Base
 
   def render
     @functions.each do |f|
-      next if f.dll_import.empty?
       if WinMD.dll_exception?(f.dll_import)
         next
       end
-      next unless library = WinMD.dll_library(f.dll_import)
+      library = f.library
+      next if library.nil? || library.empty?
       architectures = WinMD.dll_architectures[f.dll_import]?
       if !@links.includes?(library)
         @links << library
@@ -150,7 +150,7 @@ class WinMD::File < WinMD::Base
   # written next to the top-level namespace file.
   def libc_requires : Array(String)
     wrappers = @functions.select(&.libc_wrapper?)
-    return [] of String if wrappers.empty? && @functions.none?(&.runtime_dll) && !callback_methods?
+    return [] of String if wrappers.empty? && @functions.none?(&.bridge_call?) && !callback_methods?
     paths = wrappers.map { |f| f.libc_signature.not_nil!.require_path }.uniq.sort
     depth = @rel_path.empty? ? 0 : @rel_path.count('/') + 1
     paths << "./" + "../" * depth + "libc_bridge.cr"

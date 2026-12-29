@@ -6,12 +6,12 @@
 <% end -%>
 <% if @runtime_dll && @symbol_also_in -%>
 <%= pad(4) %># <%= c_name %> is also exported by <%= @symbol_also_in %>.dll with a different
-<%= pad(4) %># signature; it is loaded from <%= runtime_dll_file %> at runtime instead of declared here.
+<%= pad(4) %># signature; it is loaded from <%= dll_file %> at runtime instead of declared here.
 <% elsif @runtime_dll -%>
-<%= pad(4) %># <%= c_name %> is loaded from <%= runtime_dll_file %> at runtime; there is no import library.
+<%= pad(4) %># <%= c_name %> is loaded from <%= dll_file %> at runtime; there is no import library for it.
 <% else -%>
 <%= pad(4) %># :nodoc:
-<%= pad(4) %><% if @libc_fun %>#<% end %>fun <% if WinMD.fun_aliases? %><% if @fun_alias.empty? %><%= @name.underscore %><% else %><%= @fun_alias %><% end %> = <% end %><% if @override_name.empty? %><%= @name %><% else %><%= @override_name %><% end %><% if @params.any? %>(<%= @params.map { |p| p.render }.join(", ") %>)<% end %> : <% if @override_return_type.empty? %><%= @return_type.render %><% else %><%= @override_return_type %><% end %>
+<%= pad(4) %><% if @libc_fun %>#<% end %>fun <% if WinMD.fun_aliases? %><% if @fun_alias.empty? %><%= @name.underscore %><% else %><%= @fun_alias %><% end %> = <% elsif c_name != declared_name %><%= declared_name %> = <% end %><%= c_name %><% if @params.any? %>(<%= @params.map { |p| p.render }.join(", ") %>)<% end %> : <% if @override_return_type.empty? %><%= @return_type.render %><% else %><%= @override_return_type %><% end %>
 <% end -%>
 <% if architectures? -%>
 <%= pad(4) %>{% end %}

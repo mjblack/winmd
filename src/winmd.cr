@@ -39,9 +39,11 @@ module WinMD
   @@dll_exceptions = [] of String
   # DLLs that only exist on some architectures.
   class_property dll_architectures = {} of String => Array(String)
-  # Import libraries that are not named after their DLL. Without one (nil), the
-  # functions of the DLL are loaded at runtime.
-  class_property dll_libraries = {} of String => String?
+  # Import libraries that are not named after their DLL, for a whole DLL or for
+  # single functions of it (`*` for the others). Without one (nil), the functions
+  # are loaded at runtime.
+  alias DllLibraries = Hash(String, String | Hash(String, String?) | Nil)
+  class_property dll_libraries = DllLibraries.new
   @@data_type_aliases = {} of String => String
 
   # Built-in mapping from the .NET-style names used by win32json (and by the
@@ -72,6 +74,13 @@ module WinMD
   # requires them from src/<lib>.cr).
   class_property? write_com_ptr : Bool = true
   class_property? write_macros : Bool = true
+
+  # Compiler flag that makes the generated methods call the linked functions.
+  # Without it they load a function when it is first called, and Crystal links no
+  # library, because it leaves out those of a `lib` that nothing calls.
+  def self.link_flag : String
+    "#{top_level_namespace.underscore}_link"
+  end
 
   # Sets the generated library's top-level module and its source directory
   # from a user-supplied name. A name already in CamelCase is kept as given
@@ -122,7 +131,7 @@ module WinMD
     end
     if ::File.exists?(@@dll_libraries_file)
       begin
-        @@dll_libraries = Hash(String, String?).from_json(::File.read(@@dll_libraries_file))
+        @@dll_libraries = DllLibraries.from_json(::File.read(@@dll_libraries_file))
       rescue e : Exception
         Log.fatal { "Failed to load DLL libraries" }
         Log.fatal { e.message }
@@ -153,9 +162,18 @@ module WinMD
     @@dll_exceptions.includes?(name)
   end
 
-  # The library to link for a DLL; nil when there is none.
-  def self.dll_library(name : String) : String?
-    @@dll_libraries.fetch(name, name)
+  # The library to link for a function of a DLL; nil when there is none. Empty
+  # for an API set that is not listed: another library has to offer it.
+  def self.dll_library(dll : String, function : String) : String?
+    default = api_set?(dll) ? "" : dll
+    entry = @@dll_libraries.fetch(dll, default)
+    return entry unless entry.is_a?(Hash)
+    entry.fetch(function) { entry.fetch("*", default) }
+  end
+
+  # API sets are names that Windows maps to the DLL with the functions.
+  def self.api_set?(dll : String) : Bool
+    dll.starts_with?("api-ms-") || dll.starts_with?("ext-ms-")
   end
 
   def self.get_alias(name : String)
@@ -370,7 +388,7 @@ module WinMD
   def self.resolve_duplicate_symbols
     by_symbol = Hash(String, Array({WinMD::File, WinMD::Function})).new { |h, k| h[k] = [] of {WinMD::File, WinMD::Function} }
     @@files.each do |f|
-      f.functions.each { |fn| by_symbol[fn.c_name] << {f, fn} unless fn.libc_fun || fn.runtime_dll || fn.dll_import.empty? }
+      f.functions.each { |fn| by_symbol[fn.c_name] << {f, fn} unless fn.libc_fun || fn.runtime_dll || fn.dll_import.empty? || api_set?(fn.dll_import) }
     end
     by_symbol.each do |symbol, decls|
       next if decls.map { |(_, fn)| fn.dll_import }.uniq.size < 2

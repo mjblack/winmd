@@ -1,4 +1,8 @@
 {
+    "api-ms-win-core-path-l1-1-0": "pathcch",
+    "kernel32": {
+        "LZClose": "lz32"
+    },
     "sechost": null,
     "winspool.drv": "winspool"
 }

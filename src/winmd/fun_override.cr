@@ -31,6 +31,8 @@ module WinMD
         StructFieldType  # Struct Field Type
         Architectures    # Architectures a function exists on
         ReferencedType   # Type a struct uses instead of `key` on `architectures`
+        Dll              # DLL that exports a function
+        ExportName       # Name a DLL exports a function as
         MissingField     # Field (`key`) a struct does not have on `architectures`
       end
 
