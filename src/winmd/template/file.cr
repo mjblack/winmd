@@ -40,6 +40,9 @@ class WinMD::File < WinMD::Base
   @[JSON::Field(ignore: true)]
   getter includes = [] of WinMD::Include
 
+  @[JSON::Field(ignore: true)]
+  @types_by_name : Hash(String, Array(WinMD::Type))?
+
   def set_file
     @constants.each do |c|
       c.file = self
@@ -73,6 +76,20 @@ class WinMD::File < WinMD::Base
 
   def structs_and_unions
     @types.select(WinMD::Type::Struct).map { |x| x }
+  end
+
+  # All types with that name; types that differ per architecture exist several
+  # times.
+  def types_named(name : String) : Array(WinMD::Type)
+    index = @types_by_name ||= @types.group_by do |type|
+      case type
+      when WinMD::Type::Struct, WinMD::Type::Enum, WinMD::Type::NativeTypedef, WinMD::Type::Com, WinMD::Type::FunctionPointer
+        type.name
+      else
+        ""
+      end
+    end
+    index[name]? || [] of WinMD::Type
   end
 
   def find_com_interface(name : String)

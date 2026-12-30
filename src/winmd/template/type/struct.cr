@@ -37,8 +37,39 @@ class WinMD::Type::Struct < WinMD::Type
   @[JSON::Field(ignore: true)]
   property override_name : String = ""
 
+  @[JSON::Field(ignore: true)]
+  @layouts = {} of String => WinMD::StructLayout?
+
+  # The layout on *architecture*; nil if it cannot be told.
+  def layout_on(architecture : String) : WinMD::StructLayout?
+    @layouts.fetch(architecture) do
+      # Ends the recursion for a type that contains itself.
+      @layouts[architecture] = nil
+      @layouts[architecture] = WinMD::StructLayout.for(self, architecture)
+    end
+  end
+
+  # The layout to generate the type with. It is the same on every architecture
+  # that Crystal supports; nil for types that exist only on other ones.
+  def layout : WinMD::StructLayout?
+    layouts = layout_architectures.compact_map { |architecture| layout_on(architecture) }
+    if layouts.any? { |layout| !layout.same_code?(layouts.first) }
+      raise "#{@namespace}::#{@name} needs different padding per architecture, which is not supported"
+    end
+    if layouts.any? { |layout| !layout.exact? }
+      STDERR.puts "Warning: #{@name} in #{@file.try &.namespace} does not have the same layout as in Windows, because Crystal cannot pack unions."
+    end
+    layouts.first?
+  end
+
+  protected def layout_architectures : ::Array(String)
+    outer = @parent.try(&.layout_architectures) || WinMD::StructLayout::ARCHITECTURES
+    @architectures.empty? ? outer : outer & @architectures
+  end
+
   def render
     fix_pad_size
+    layout = self.layout
     ECR.render "./src/winmd/ecr/struct.ecr"
   end
 
@@ -51,6 +82,12 @@ class WinMD::Type::Struct < WinMD::Type
     @fields.each do |f|
       f.pad_size = @pad_size + 2
     end
+  end
+
+  # Bytes that only keep the fields after them in place, so they are neither
+  # accessible nor arguments of `initialize`.
+  private def padding(index : Int32, bytes : Int32) : String
+    "@__packing_gap#{index} : UInt8[#{bytes}] = StaticArray(UInt8, #{bytes}).new(0_u8)"
   end
 
   def is_union?
